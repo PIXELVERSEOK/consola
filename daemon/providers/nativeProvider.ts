@@ -109,8 +109,15 @@ export class NativeLinuxProvider implements DaemonGameProvider {
         const execLine = parsed.Exec?.trim();
         if (!name || !execLine) continue;
 
-        const parsedExec = parseDesktopExec(execLine);
-        if (!parsedExec) continue;
+        const parsedExec = parseDesktopExec(execLine, {
+          name,
+          icon: parsed.Icon,
+          desktopFilePath: desktopPath,
+        });
+        if (!parsedExec) {
+          ctx.logger.warn('linux-native', `Exec inválido o malformado omitido en ${entry.name}: ${execLine}`);
+          continue;
+        }
 
         const cwd = resolveWorkingDir(parsed.Path);
         const resolvedExecutable = resolveExecutablePath(parsedExec.executable, {
@@ -120,7 +127,7 @@ export class NativeLinuxProvider implements DaemonGameProvider {
 
         const isVerified = resolvedExecutable !== null;
         const normalizedKey = resolvedExecutable
-          ? `${resolvedExecutable}::${parsedExec.args.join(' ')}`
+          ? `${resolvedExecutable}::${parsedExec.args.join('\u0000')}`
           : `unverified::${entry.name}::${parsedExec.executable}`;
         if (seenKeys.has(normalizedKey)) continue;
         seenKeys.add(normalizedKey);
@@ -134,6 +141,7 @@ export class NativeLinuxProvider implements DaemonGameProvider {
             executable: resolvedExecutable,
             args: parsedExec.args,
             cwd: cwd ?? path.dirname(resolvedExecutable),
+            desktopFilePath: desktopPath,
           };
         }
 

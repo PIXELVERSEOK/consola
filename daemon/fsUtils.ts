@@ -259,34 +259,106 @@ export function bytesToGb(bytes: number): number {
   return Number((bytes / (1024 * 1024 * 1024)).toFixed(2));
 }
 
-const DESKTOP_FIELD_CODES = new Set([
-  '%f',
-  '%F',
-  '%u',
-  '%U',
-  '%d',
-  '%D',
-  '%n',
-  '%N',
-  '%i',
-  '%c',
-  '%k',
-  '%v',
-  '%m',
-]);
+export interface DesktopExecContext {
+  name?: string;
+  icon?: string;
+  desktopFilePath?: string;
+}
 
 export interface ParsedDesktopExec {
   executable: string;
   args: string[];
 }
 
+const OMIT_FIELD_CODES = new Set(['%f', '%F', '%u', '%U']);
+const DEPRECATED_FIELD_CODES = new Set(['%d', '%D', '%n', '%N', '%v', '%m']);
+
+/**
+ * Expands FreeDesktop field codes inside a single parsed argument token.
+ * - Returns `null` to omit the argument (e.g., %f/%F/%u/%U when no input is supplied).
+ * - Returns `string[]` for valid expansions (e.g., %i -> ['--icon', icon]).
+ * - Returns `'INVALID'` for unknown or malformed `%` sequences.
+ */
+function expandDesktopFieldCodes(
+  rawArg: string,
+  context: DesktopExecContext
+): string[] | null | 'INVALID' {
+  // Handle standalone field codes directly so %i produces two separate argv entries
+  if (OMIT_FIELD_CODES.has(rawArg) || DEPRECATED_FIELD_CODES.has(rawArg)) {
+    return null;
+  }
+  if (rawArg === '%i') {
+    const icon = context.icon?.trim();
+    return icon ? ['--icon', icon] : null;
+  }
+  if (rawArg === '%c') {
+    const name = context.name?.trim();
+    return name ? [name] : null;
+  }
+  if (rawArg === '%k') {
+    const filePath = context.desktopFilePath?.trim();
+    return filePath ? [filePath] : null;
+  }
+
+  let out = '';
+  let i = 0;
+  let removedCode = false;
+
+  while (i < rawArg.length) {
+    const ch = rawArg[i];
+    if (ch !== '%') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (i + 1 >= rawArg.length) {
+      // Trailing lone '%' is malformed
+      return 'INVALID';
+    }
+
+    const code = rawArg.slice(i, i + 2);
+    i += 2;
+
+    if (code === '%%') {
+      out += '%';
+    } else if (code === '%c') {
+      const name = context.name?.trim();
+      if (name) out += name;
+      else removedCode = true;
+    } else if (code === '%k') {
+      const filePath = context.desktopFilePath?.trim();
+      if (filePath) out += filePath;
+      else removedCode = true;
+    } else if (OMIT_FIELD_CODES.has(code) || DEPRECATED_FIELD_CODES.has(code)) {
+      removedCode = true;
+    } else if (code === '%i') {
+      // %i is only meaningful as a standalone token per FreeDesktop spec
+      return 'INVALID';
+    } else {
+      // Unknown field code
+      return 'INVALID';
+    }
+  }
+
+  if (out.length === 0 && removedCode) {
+    return null;
+  }
+  return [out];
+}
+
 /**
  * Parses a FreeDesktop `.desktop` Exec= line following the Desktop Entry Specification:
- * - Handles double-quoted and single-quoted arguments with escapes
- * - Converts `%%` to literal `%`
- * - Drops standard field codes (%f, %F, %u, %U, %i, %c, %k, etc.)
+ * - Double quotes group arguments with spaces; only `\"`, `` \` ``, `\$`, `\\` are unescaped inside double quotes.
+ * - Single quotes are LITERAL characters (NOT special delimiters per FreeDesktop spec).
+ * - No shell variable expansion or command substitution is ever performed.
+ * - Expands `%i`, `%c`, `%k`, `%%` and omits `%f`, `%F`, `%u`, `%U` when no file/URI is passed.
+ * - Rejects malformed quotes, unknown field codes, and field codes inside `argv[0]`.
  */
-export function parseDesktopExec(execLine: string): ParsedDesktopExec | null {
+export function parseDesktopExec(
+  execLine: string,
+  context: DesktopExecContext = {}
+): ParsedDesktopExec | null {
   const input = execLine.trim();
   if (!input) return null;
 
@@ -299,12 +371,12 @@ export function parseDesktopExec(execLine: string): ParsedDesktopExec | null {
     if (i >= len) break;
 
     let token = '';
-    let quote: '"' | "'" | null = null;
+    let inDoubleQuote = false;
     let hadContent = false;
 
     while (i < len) {
       const ch = input[i];
-      if (quote === '"') {
+      if (inDoubleQuote) {
         if (ch === '\\' && i + 1 < len) {
           const next = input[i + 1];
           if (next === '"' || next === '`' || next === '$' || next === '\\') {
@@ -312,17 +384,13 @@ export function parseDesktopExec(execLine: string): ParsedDesktopExec | null {
             i += 2;
             continue;
           }
-        }
-        if (ch === '"') {
-          quote = null;
+          // Preserve literal backslash for non-special escapes inside double quotes
+          token += '\\';
           i += 1;
           continue;
         }
-        token += ch;
-        i += 1;
-      } else if (quote === "'") {
-        if (ch === "'") {
-          quote = null;
+        if (ch === '"') {
+          inDoubleQuote = false;
           i += 1;
           continue;
         }
@@ -330,8 +398,8 @@ export function parseDesktopExec(execLine: string): ParsedDesktopExec | null {
         i += 1;
       } else {
         if (ch === ' ' || ch === '\t') break;
-        if (ch === '"' || ch === "'") {
-          quote = ch;
+        if (ch === '"') {
+          inDoubleQuote = true;
           hadContent = true;
           i += 1;
           continue;
@@ -342,14 +410,15 @@ export function parseDesktopExec(execLine: string): ParsedDesktopExec | null {
           i += 2;
           continue;
         }
+        // Single quotes and '$' / '`' are preserved literally per FreeDesktop rules (no shell)
         token += ch;
         hadContent = true;
         i += 1;
       }
     }
 
-    if (quote !== null) {
-      // Unterminated quote in malformed .desktop Exec line
+    if (inDoubleQuote) {
+      // Unterminated double quote in malformed .desktop Exec line
       return null;
     }
 
@@ -360,17 +429,32 @@ export function parseDesktopExec(execLine: string): ParsedDesktopExec | null {
 
   if (rawTokens.length === 0) return null;
 
-  const [executable, ...rest] = rawTokens;
-  if (!executable || executable.trim().length === 0) return null;
+  const [rawExecutable, ...rest] = rawTokens;
+  if (!rawExecutable || rawExecutable.trim().length === 0) return null;
+
+  // Reject unescaped field codes in argv[0]; allow literal '%%' -> '%'
+  let executable = '';
+  for (let idx = 0; idx < rawExecutable.length; idx += 1) {
+    if (rawExecutable[idx] === '%') {
+      if (rawExecutable[idx + 1] === '%') {
+        executable += '%';
+        idx += 1;
+      } else {
+        return null;
+      }
+    } else {
+      executable += rawExecutable[idx];
+    }
+  }
 
   const args: string[] = [];
-  for (const arg of rest) {
-    if (DESKTOP_FIELD_CODES.has(arg)) continue;
-    // Strip embedded standalone field codes while preserving literal %%
-    const unescaped = arg.replace(/%%/g, '\u0000');
-    const cleaned = unescaped.replace(/%[fFuUdDnNickvm]/g, '').replace(/\u0000/g, '%');
-    if (cleaned.length > 0) {
-      args.push(cleaned);
+  for (const rawArg of rest) {
+    const expanded = expandDesktopFieldCodes(rawArg, context);
+    if (expanded === 'INVALID') {
+      return null;
+    }
+    if (expanded !== null) {
+      args.push(...expanded);
     }
   }
 

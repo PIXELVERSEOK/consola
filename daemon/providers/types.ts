@@ -34,6 +34,7 @@ export interface NativeLaunchSpec {
   executable: string;
   args: string[];
   cwd?: string;
+  desktopFilePath?: string;
 }
 
 export interface ProviderScanResult {

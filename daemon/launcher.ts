@@ -603,9 +603,28 @@ export class SafeGameLauncher {
       }
       if (emu.source === 'flatpak' && emu.executablePath.startsWith('flatpak:')) {
         const flatpakId = emu.executablePath.slice('flatpak:'.length);
-        command = 'flatpak';
+        const flatpakBin = resolveExecutablePath('flatpak', { pathDirs: this.pathDirs });
+        if (!flatpakBin && this.pathDirs !== undefined) {
+          return this.failOutcome(
+            game,
+            'launch_failed',
+            'OPENER_NOT_FOUND',
+            `No se encontró "flatpak" en PATH para ejecutar ${flatpakId}.`,
+            startedAtIso
+          );
+        }
+        command = flatpakBin ?? 'flatpak';
         args = ['run', flatpakId, romPath];
       } else {
+        if (!isExecutableFileSync(emu.executablePath)) {
+          return this.failOutcome(
+            game,
+            'missing_emulator',
+            'EMULATOR_NOT_INSTALLED',
+            `El binario del emulador (${emu.executablePath}) no existe o no es ejecutable.`,
+            startedAtIso
+          );
+        }
         command = emu.executablePath;
         args = [romPath];
       }

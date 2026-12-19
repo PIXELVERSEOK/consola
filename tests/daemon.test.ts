@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createDefaultConfig, type EvoDaemonConfig } from '../daemon/config.ts';
 import { parseDesktopExec } from '../daemon/fsUtils.ts';
 import { HardwareTelemetrySampler, probeSystemHardwareWithOptions } from '../daemon/hardware.ts';
-import { SafeGameLauncher } from '../daemon/launcher.ts';
+import { createNodeProcessLauncher, SafeGameLauncher } from '../daemon/launcher.ts';
 import { DaemonLogger } from '../daemon/logger.ts';
 import { SystemEmulatorProvider } from '../daemon/providers/emulatorProvider.ts';
 import { HeroicProvider } from '../daemon/providers/heroicProvider.ts';
@@ -639,6 +639,9 @@ async function main(): Promise<void> {
     fs.mkdirSync(ps2Dir, { recursive: true });
     fs.writeFileSync(path.join(ps2Dir, 'TestPS2.iso'), 'ps2-data', 'utf8');
 
+    const e2eBinDir = path.join(tmp, 'e2e-bins');
+    makeExecutable(path.join(e2eBinDir, 'flatpak'));
+
     const launchedCommands: Array<{ command: string; args: string[] }> = [];
     const daemon = new EvoDaemonServer({
       config: cfg,
@@ -652,7 +655,7 @@ async function main(): Promise<void> {
         },
       },
       desktopDirs: [path.join(tmp, 'no-desktop')],
-      pathDirs: [],
+      pathDirs: [e2eBinDir],
       persistConfig: true,
     });
 
@@ -680,7 +683,7 @@ async function main(): Promise<void> {
       const launchRes = await adapter.launchGame({ gameId: 'rom-ps2-testps2' });
       assert.equal(launchRes.ok, true);
       assert.equal(launchedCommands.length, 1);
-      assert.equal(launchedCommands[0].command, 'flatpak');
+      assert.equal(launchedCommands[0].command, path.join(e2eBinDir, 'flatpak'));
       assert.equal(launchedCommands[0].args[1], 'net.pcsx2.PCSX2');
 
       // Rescan picks up a newly added Steam title without restarting daemon
@@ -867,7 +870,6 @@ async function main(): Promise<void> {
         XDG_CONFIG_HOME: xdgConfig,
         XDG_STATE_HOME: xdgState,
         EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
-        EVO_SKIP_NODE_MODULES_COPY: '1',
       };
 
       execFileSync('bash', ['daemon/install.sh'], { env, stdio: 'pipe' });
@@ -1044,6 +1046,340 @@ async function main(): Promise<void> {
       assert.equal(second.sensors.cpuUsagePct, 25);
       assert.equal(second.sensors.powerTdpWatts, 12);
       assert.equal(second.sensors.gpuUsagePct, null);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 14. Phase 2.2: Strict Node.js semantic version boundary tests in daemon/install.sh
+  await runTest('install.sh enforces exact Node.js >= 20.19.0 semver boundaries', () => {
+    if (process.platform === 'win32') return;
+    const cases: Array<{ version: string; shouldPass: boolean }> = [
+      { version: 'v20.0.0', shouldPass: false },
+      { version: 'v20.18.0', shouldPass: false },
+      { version: 'v20.18.9', shouldPass: false },
+      { version: 'v20.19.0', shouldPass: true },
+      { version: 'v21.7.3', shouldPass: true },
+      { version: 'v22.14.0', shouldPass: true },
+      { version: 'v24.0.0', shouldPass: true },
+    ];
+
+    for (const tc of cases) {
+      const tmp = makeTempDir(`nodever-${tc.version}`);
+      try {
+        const fakeBin = path.join(tmp, 'bin');
+        const xdgData = path.join(tmp, 'data');
+        const xdgConfig = path.join(tmp, 'config');
+        const xdgState = path.join(tmp, 'state');
+        makeExecutable(
+          path.join(fakeBin, 'node'),
+          `#!/usr/bin/env bash\nif [ "\${1:-}" = "-v" ]; then echo "${tc.version}"; exit 0; fi\nexit 0\n`
+        );
+
+        const env = {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env.PATH || ''}`,
+          XDG_DATA_HOME: xdgData,
+          XDG_CONFIG_HOME: xdgConfig,
+          XDG_STATE_HOME: xdgState,
+          EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+        };
+
+        let ok = true;
+        let stderr = '';
+        try {
+          execFileSync('bash', ['daemon/install.sh'], { env, stdio: 'pipe' });
+        } catch (err) {
+          ok = false;
+          const e = err as { stderr?: Buffer | string };
+          stderr = typeof e.stderr === 'string' ? e.stderr : e.stderr?.toString('utf8') || '';
+        }
+
+        assert.equal(ok, tc.shouldPass, `Expected ${tc.version} shouldPass=${tc.shouldPass}, got ok=${ok}, stderr=${stderr}`);
+        if (!tc.shouldPass) {
+          assert.ok(stderr.includes('20.19.0'), `Expected minimum version in error for ${tc.version}: ${stderr}`);
+          assert.ok(stderr.includes(tc.version.replace(/^v/, '')), `Expected detected version in error for ${tc.version}: ${stderr}`);
+        }
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  });
+
+  // 15. Phase 2.2: Full FreeDesktop Exec field codes, literal single quotes, escapes, and malformed rejection
+  await runTest('FreeDesktop Exec parser expands %i/%c/%k/%%, keeps single quotes literal, blocks shell syntax, and rejects malformed codes', () => {
+    const ctx = {
+      name: 'Evo Quest',
+      icon: 'evo-quest-icon',
+      desktopFilePath: '/home/user/.local/share/applications/evo quest.desktop',
+    };
+
+    const full = parseDesktopExec(
+      'game-bin %i --title=%c --desktop=%k --pct=100%% "--spaced=one two" "--esc=\\"\\$HOME\\`id\\`\\\\" \'literal\' %f %F %u %U',
+      ctx
+    );
+    assert.deepEqual(full, {
+      executable: 'game-bin',
+      args: [
+        '--icon',
+        'evo-quest-icon',
+        '--title=Evo Quest',
+        '--desktop=/home/user/.local/share/applications/evo quest.desktop',
+        '--pct=100%',
+        '--spaced=one two',
+        '--esc="$HOME`id`\\',
+        "'literal'",
+      ],
+    });
+
+    // %i omitted cleanly when Icon= missing
+    assert.deepEqual(parseDesktopExec('game-bin %i --ok', { name: 'NoIcon' }), {
+      executable: 'game-bin',
+      args: ['--ok'],
+    });
+
+    // Single quotes with spaces remain literal per FreeDesktop spec (NOT shell delimiters)
+    assert.deepEqual(parseDesktopExec("game-bin 'foo bar'"), {
+      executable: 'game-bin',
+      args: ["'foo", "bar'"],
+    });
+
+    // Malformed / unknown field codes & argv[0] field code rejected
+    assert.equal(parseDesktopExec('game-bin %z', ctx), null);
+    assert.equal(parseDesktopExec('game-bin %', ctx), null);
+    assert.equal(parseDesktopExec('game-bin --bad=%i', ctx), null);
+    assert.equal(parseDesktopExec('game-bin "unterminated', ctx), null);
+    assert.equal(parseDesktopExec('%f --flag', ctx), null);
+  });
+
+  // 16. Phase 2.2: Autonomous install survives deleting original checkout & rejects EVO_SKIP_NODE_MODULES_COPY=1 without deps
+  await runTest('Autonomous install works after deleting checkout and rejects missing runtime dependencies cleanly', async () => {
+    if (process.platform === 'win32') return;
+    const tmp = makeTempDir('autonomous');
+    try {
+      const checkoutDir = path.join(tmp, 'checkout');
+      const xdgData = path.join(tmp, 'data');
+      const xdgConfig = path.join(tmp, 'config');
+      const xdgState = path.join(tmp, 'state');
+      const appDir = path.join(xdgData, 'evo-console-os');
+      const unitFile = path.join(xdgConfig, 'systemd', 'user', 'evo-daemon.service');
+
+      // Stage a disposable checkout copy
+      fs.mkdirSync(path.join(checkoutDir, 'src'), { recursive: true });
+      fs.cpSync('daemon', path.join(checkoutDir, 'daemon'), { recursive: true });
+      fs.cpSync('src/types', path.join(checkoutDir, 'src', 'types'), { recursive: true });
+      fs.copyFileSync('package.json', path.join(checkoutDir, 'package.json'));
+      fs.mkdirSync(path.join(checkoutDir, 'node_modules'), { recursive: true });
+      for (const pkg of ['tsx', 'esbuild', '@esbuild', 'get-tsconfig', 'resolve-pkg-maps']) {
+        if (fs.existsSync(path.join('node_modules', pkg))) {
+          fs.cpSync(path.join('node_modules', pkg), path.join(checkoutDir, 'node_modules', pkg), {
+            recursive: true,
+          });
+        }
+      }
+
+      const env = {
+        ...process.env,
+        XDG_DATA_HOME: xdgData,
+        XDG_CONFIG_HOME: xdgConfig,
+        XDG_STATE_HOME: xdgState,
+        EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+      };
+
+      // Case A: EVO_SKIP_NODE_MODULES_COPY=1 with empty APP_DIR/node_modules MUST fail without generating unit
+      let skipFailed = false;
+      try {
+        execFileSync('bash', [path.join(checkoutDir, 'daemon', 'install.sh')], {
+          env: { ...env, EVO_SKIP_NODE_MODULES_COPY: '1' },
+          stdio: 'pipe',
+        });
+      } catch {
+        skipFailed = true;
+      }
+      assert.equal(skipFailed, true);
+      assert.ok(!fs.existsSync(unitFile));
+
+      // Case B: Full autonomous install, then DELETE checkout directory completely
+      execFileSync('bash', [path.join(checkoutDir, 'daemon', 'install.sh')], { env, stdio: 'pipe' });
+      const unitContent = fs.readFileSync(unitFile, 'utf8');
+      assert.ok(!unitContent.includes(checkoutDir));
+      assert.ok(unitContent.includes(appDir));
+
+      fs.rmSync(checkoutDir, { recursive: true, force: true });
+      assert.ok(!fs.existsSync(checkoutDir));
+
+      // Confirm installed daemon boots autonomously from $APP_DIR and serves /v1/status
+      const cfgPath = path.join(xdgConfig, 'evo-console-os', 'daemon.json');
+      const logPath = path.join(xdgState, 'evo-console-os', 'daemon.log');
+      fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+      fs.writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          host: '127.0.0.1',
+          port: 47691,
+          romDirs: [],
+          nativeGameDirs: [],
+          steamDirs: [],
+          heroicDirs: [],
+          lutrisDirs: [],
+          logFilePath: logPath,
+        }),
+        'utf8'
+      );
+
+      const child = spawn(
+        process.execPath,
+        [path.join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(appDir, 'daemon', 'index.ts'), '--config', cfgPath],
+        { stdio: 'pipe' }
+      );
+      try {
+        let ready = false;
+        for (let i = 0; i < 30; i += 1) {
+          await new Promise((r) => setTimeout(r, 150));
+          try {
+            const resp = await fetch('http://127.0.0.1:47691/v1/status');
+            if (resp.ok) {
+              const json = (await resp.json()) as { ok: boolean; daemonVersion: string };
+              assert.equal(json.ok, true);
+              assert.equal(json.daemonVersion, '0.1.0');
+              ready = true;
+              break;
+            }
+          } catch {
+            // Waiting for boot
+          }
+        }
+        assert.equal(ready, true, 'Installed autonomous daemon failed to start after checkout deletion');
+      } finally {
+        child.kill('SIGTERM');
+        await new Promise((resolve) => child.once('exit', () => resolve(null)));
+      }
+
+      // Uninstall removes unit & runtime while preserving user daemon.json
+      execFileSync('bash', [path.join(appDir, 'daemon', 'uninstall.sh')], { env, stdio: 'pipe' });
+      assert.ok(!fs.existsSync(unitFile));
+      assert.ok(!fs.existsSync(appDir));
+      assert.ok(fs.existsSync(cfgPath));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 17. Phase 2.2: Heroic/Lutris URI handoff, missing flatpak/emulator binary, AppImage, and real shell:false proof
+  await runTest('Launcher differentiates Heroic/Lutris handoff, missing flatpak/emulator binary, and enforces shell:false on real spawn', async () => {
+    const tmp = makeTempDir('launch-matrix');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const binDir = path.join(tmp, 'bins');
+      const romDir = path.join(cfg.romDirs[0].path, 'ps2');
+      const romFile = path.join(romDir, 'Game.iso');
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.mkdirSync(romDir, { recursive: true });
+      fs.writeFileSync(romFile, 'iso', 'utf8');
+
+      const openerName = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
+      makeExecutable(path.join(binDir, openerName));
+
+      const seenUris: string[] = [];
+      const launcher = new SafeGameLauncher(makeSilentLogger(), {
+        pathDirs: [binDir],
+        commandRunner: {
+          async run(_cmd, args) {
+            seenUris.push(args[0]);
+            return { ok: true, stdout: '', stderr: '', code: 0 };
+          },
+        },
+        processLauncher: {
+          async launch() {
+            return { pid: 43210 };
+          },
+        },
+      });
+
+      const heroicGame = {
+        id: 'heroic-legendary-celeste',
+        title: 'Celeste',
+        platformId: 'pc',
+        recordType: 'REAL' as const,
+        installState: 'installed' as const,
+        availabilityState: 'available' as const,
+        sourceId: 'heroic' as const,
+        year: 0,
+        genre: 'PC',
+        developer: 'Epic / Heroic',
+        summaryEs: '',
+        summaryEn: '',
+        coverVariant: 'monolith' as const,
+        coverAccent: '#F5E100',
+        verificationStatus: 'REAL' as const,
+        isDemoData: false,
+        installedDemo: false,
+        estimatedSizeGb: 0,
+        playTimeMinutes: 0,
+        lastPlayedIso: null,
+        plannedCommand: '',
+        region: 'GLOBAL',
+        ratingLabel: 'HEROIC',
+        externalId: 'legendary:Celeste',
+        executablePath: romDir,
+      };
+      const lutrisGame = {
+        ...heroicGame,
+        id: 'lutris-retro-racer',
+        title: 'Retro Racer',
+        sourceId: 'lutris' as const,
+        externalId: 'retro-racer',
+      };
+
+      const hRes = await launcher.launch(heroicGame, heroicGame.id, [], cfg);
+      const lRes = await launcher.launch(lutrisGame, lutrisGame.id, [], cfg);
+      assert.equal(hRes.ok, true);
+      assert.equal(hRes.state, 'available');
+      assert.equal(lRes.ok, true);
+      assert.equal(lRes.state, 'available');
+      assert.deepEqual(seenUris, ['heroic://launch/legendary/Celeste', 'lutris:rungame/retro-racer']);
+
+      // ROM with Flatpak emulator but NO flatpak binary in PATH -> OPENER_NOT_FOUND
+      const romGame = {
+        ...heroicGame,
+        id: 'rom-ps2-game',
+        title: 'Game',
+        platformId: 'ps2',
+        sourceId: 'roms-emulator' as const,
+        emulatorId: 'pcsx2',
+        executablePath: romFile,
+      };
+      const noFlatpak = await launcher.launch(
+        romGame,
+        romGame.id,
+        [{ emulatorId: 'pcsx2', installed: true, detectedVersion: '2.0', executablePath: 'flatpak:net.pcsx2.PCSX2', source: 'flatpak', reason: 'ok' }],
+        cfg
+      );
+      assert.equal(noFlatpak.ok, false);
+      assert.equal(noFlatpak.errorCode, 'OPENER_NOT_FOUND');
+
+      // ROM with PATH emulator binary that disappeared -> EMULATOR_NOT_INSTALLED
+      const missingBinEmu = await launcher.launch(
+        romGame,
+        romGame.id,
+        [{ emulatorId: 'pcsx2', installed: true, detectedVersion: '2.0', executablePath: path.join(tmp, 'gone-pcsx2'), source: 'system', reason: 'ok' }],
+        cfg
+      );
+      assert.equal(missingBinEmu.ok, false);
+      assert.equal(missingBinEmu.state, 'missing_emulator');
+      assert.equal(missingBinEmu.errorCode, 'EMULATOR_NOT_INSTALLED');
+
+      // Real spawn proof: shell metacharacters are NEVER interpreted by a shell
+      const markerFile = path.join(tmp, 'should-not-exist');
+      const realLauncher = createNodeProcessLauncher(100);
+      const out = await realLauncher.launch(
+        process.execPath,
+        ['-e', 'process.exit(0)', `; touch ${markerFile}`],
+        tmp
+      );
+      assert.ok(out.pid !== null && out.pid > 0);
+      await new Promise((r) => setTimeout(r, 150));
+      assert.ok(!fs.existsSync(markerFile), 'Shell injection must never execute when shell: false');
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

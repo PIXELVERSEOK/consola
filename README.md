@@ -100,7 +100,7 @@ Se mantienen intactas en `0.1.0` para no alterar la compatibilidad de exportaci�
 
 ## Documentación técnica
 
-- [`daemon/README.md`](daemon/README.md) — EVO Linux Daemon 0.1 (Fase 2.1): instalación `systemd --user`, endpoints, telemetría Intel/CPU y matriz de verificación.
+- [`daemon/README.md`](daemon/README.md) — EVO Linux Daemon 0.1 (Fase 2.2): validación Node `>=20.19.0`, parser FreeDesktop `Exec=`, instalación autónoma `systemd --user`, telemetría Intel/CPU y matriz de estado.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Arquitectura, contratos, adaptadores y persistencia.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — Estado real por etapas y pendientes de Linux.
 - [`docs/CODEX-HANDOFF.md`](docs/CODEX-HANDOFF.md) — Guía de traspaso para continuar el desarrollo en OpenAI Codex.
