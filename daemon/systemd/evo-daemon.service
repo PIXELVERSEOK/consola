@@ -5,13 +5,13 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/.local/share/evo-console-os
-ExecStart=/usr/bin/env npx --no-install tsx %h/.local/share/evo-console-os/daemon/index.ts
+WorkingDirectory=__APP_DIR__
+ExecStart=__NODE_BIN__ __TSX_CLI__ __APP_DIR__/daemon/index.ts
 Restart=on-failure
 RestartSec=3
 Environment=NODE_ENV=production
-Environment=EVO_DAEMON_CONFIG=%h/.config/evo-console-os/daemon.json
-Environment=EVO_DAEMON_LOG=%h/.local/state/evo-console-os/daemon.log
+Environment=EVO_DAEMON_CONFIG=__CONFIG_FILE__
+Environment=EVO_DAEMON_LOG=__LOG_FILE__
 NoNewPrivileges=true
 PrivateTmp=true
 

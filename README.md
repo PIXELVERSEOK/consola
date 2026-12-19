@@ -61,15 +61,18 @@ npm run dev
 | `npm run preview` | Sirve localmente la compilación de producción (`http://localhost:4173`). |
 | `npm run lint` | Ejecuta verificación estricta de tipos con `tsc --noEmit`. |
 | `npm run typecheck` | Alias de `tsc --noEmit`. |
-| `npm test` | Ejecuta las pruebas automatizadas del núcleo `EvoPlatform` con `tsx`. |
+| `npm run test` | Ejecuta las pruebas automatizadas del núcleo `EvoPlatform` con `tsx`. |
+| `npm run daemon:start` | Inicia el **EVO Linux Daemon 0.1** en `http://127.0.0.1:47610`. |
+| `npm run daemon:typecheck` | Verifica tipos de `daemon/` con `daemon/tsconfig.json`. |
+| `npm run daemon:test` | Ejecuta las pruebas automatizadas del daemon (proveedores, instalador, lanzador y telemetría). |
 | `npm run clean` | Elimina `dist/` y `server.js` de forma multiplataforma (Windows/Linux/macOS). |
 
 ---
 
 ## Recursos y fuentes
 
-- **Imágenes locales:** 6 artes clave almacenados dentro del repositorio en `src/assets/images/` (`hero_evo_apex_*.jpg` y 5 carátulas). El plugin `copy-unbundled-src-assets` en `vite.config.ts` las copia a `dist/src/assets/` durante `npm run build` para que las rutas `/src/assets/images/...` funcionen en producción.
-- **Fuentes:** `index.html` carga `Barlow Condensed`, `Manrope` y `JetBrains Mono` desde Google Fonts. Si se ejecuta sin conexión a internet, el navegador usa fuentes de sistema de respaldo sin romper la interfaz.
+- **Imágenes locales:** activos de marca EVO y vistas en `src/assets/images/` gestionados con `src/services/mediaResolver.ts`. El plugin `copy-unbundled-src-assets` en `vite.config.ts` los copia a `dist/src/assets/` durante `npm run build`.
+- **Fuentes:** `@fontsource/barlow-condensed`, `@fontsource/manrope` y `@fontsource/jetbrains-mono` empaquetadas localmente (sin depender de CDN en producción).
 
 ---
 
@@ -90,13 +93,14 @@ Se mantienen intactas en `0.1.0` para no alterar la compatibilidad de exportaci�
 - **Error `npm ci` si no coincide el lockfile:** asegúrate de usar Node `>= 20.19.0` y `npm >= 10.0.0`. Si actualizas dependencias, regenera `package-lock.json` con `npm install`.
 - **Puerto `3000` ocupado:** detén el proceso previo o ejecuta `npx vite --port=3001`.
 - **Imágenes ausentes tras `vite build`:** no elimines el plugin `copy-unbundled-src-assets` de `vite.config.ts`.
-- **En modo `LINUX` aparece `ERROR` o `DAEMON_DISCONNECTED`:** comportamiento esperado. El daemon HTTP local (`http://127.0.0.1:47610`) todavía no está implementado en esta versión; cambia a `DEMO` en `SETTINGS → Sistema` para explorar la interfaz.
-- **Las fuentes no se ven iguales sin internet:** es normal; el navegador recurre al fallback del sistema.
+- **En modo `LINUX` aparece `ERROR` o `DAEMON_DISCONNECTED`:** asegúrate de tener iniciado el daemon local (`npm run daemon:start` o `systemctl --user status evo-daemon.service`) en `http://127.0.0.1:47610`. Para explorar sin daemon, usa el modo `DEMO` en `SETTINGS → Sistema`.
+- **Sensores en `null`:** comportamiento intencional cuando el hardware/SO no expone sensores verificables o aún falta la segunda muestra temporal (`≥200 ms`) para CPU/energía.
 
 ---
 
 ## Documentación técnica
 
+- [`daemon/README.md`](daemon/README.md) — EVO Linux Daemon 0.1 (Fase 2.1): instalación `systemd --user`, endpoints, telemetría Intel/CPU y matriz de verificación.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Arquitectura, contratos, adaptadores y persistencia.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — Estado real por etapas y pendientes de Linux.
 - [`docs/CODEX-HANDOFF.md`](docs/CODEX-HANDOFF.md) — Guía de traspaso para continuar el desarrollo en OpenAI Codex.

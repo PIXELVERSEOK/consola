@@ -2,10 +2,22 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { GameItem } from '../src/types/evo.ts';
 import type { EmulatorRuntimeStatus } from '../src/types/platform.ts';
-import { isExecutableFileSync, isPathInsideBase, safeExistsSync, safeStatSync } from './fsUtils.ts';
+import {
+  isExecutableFileSync,
+  isPathInsideBase,
+  resolveExecutablePath,
+  safeExistsSync,
+  safeStatSync,
+} from './fsUtils.ts';
 import type { EvoDaemonConfig } from './config.ts';
 import type { DaemonLogger } from './logger.ts';
-import type { DaemonLaunchState, ProcessLauncher, SpawnedProcessHandle } from './providers/types.ts';
+import type {
+  CommandRunner,
+  DaemonLaunchState,
+  NativeLaunchSpec,
+  ProcessLauncher,
+  SpawnedProcessHandle,
+} from './providers/types.ts';
 
 export interface DaemonAvailabilityCheck {
   gameId: string;
@@ -36,35 +48,66 @@ export interface DaemonLaunchOutcome {
   missingRequirements: string[];
 }
 
-export function createNodeProcessLauncher(): ProcessLauncher {
+export function createNodeProcessLauncher(earlyExitGraceMs = 250): ProcessLauncher {
   return {
     launch(command: string, args: string[], cwd?: string): Promise<SpawnedProcessHandle> {
       return new Promise((resolve, reject) => {
+        let settled = false;
+        let spawned = false;
+        let child: ReturnType<typeof spawn>;
+
         try {
-          const child = spawn(command, args, {
+          child = spawn(command, args, {
             shell: false,
             detached: true,
             stdio: 'ignore',
             cwd,
             windowsHide: false,
           });
-          let settled = false;
-          child.once('error', (err) => {
-            if (!settled) {
-              settled = true;
-              reject(err);
-            }
-          });
-          child.once('spawn', () => {
-            if (!settled) {
-              settled = true;
-              child.unref();
-              resolve({ pid: typeof child.pid === 'number' ? child.pid : null });
-            }
-          });
         } catch (err) {
           reject(err);
+          return;
         }
+
+        let graceTimer: NodeJS.Timeout | null = null;
+        const finishSuccess = (pid: number | null) => {
+          if (settled) return;
+          settled = true;
+          if (graceTimer) clearTimeout(graceTimer);
+          child.unref();
+          resolve({ pid });
+        };
+        const finishError = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          if (graceTimer) clearTimeout(graceTimer);
+          reject(err);
+        };
+
+        child.once('error', (err) => finishError(err));
+        child.once('exit', (code, signal) => {
+          if (settled) return;
+          if (code !== 0) {
+            finishError(
+              new Error(
+                `El proceso terminó prematuramente (código ${code ?? 'null'}${signal ? `, señal ${signal}` : ''}).`
+              )
+            );
+          } else {
+            finishSuccess(typeof child.pid === 'number' ? child.pid : null);
+          }
+        });
+        child.once('spawn', () => {
+          spawned = true;
+          const pid = typeof child.pid === 'number' ? child.pid : null;
+          if (earlyExitGraceMs <= 0) {
+            finishSuccess(pid);
+            return;
+          }
+          graceTimer = setTimeout(() => {
+            if (spawned) finishSuccess(pid);
+          }, earlyExitGraceMs);
+        });
       });
     },
   };
@@ -91,14 +134,33 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+export interface SafeGameLauncherOptions {
+  processLauncher?: ProcessLauncher;
+  commandRunner?: CommandRunner;
+  pathDirs?: string[];
+}
+
 export class SafeGameLauncher {
   private readonly processLauncher: ProcessLauncher;
+  private readonly commandRunner?: CommandRunner;
+  private readonly pathDirs?: string[];
   private readonly logger: DaemonLogger;
   private readonly runningPids = new Map<string, number>();
 
-  constructor(logger: DaemonLogger, processLauncher?: ProcessLauncher) {
+  constructor(
+    logger: DaemonLogger,
+    processLauncherOrOptions?: ProcessLauncher | SafeGameLauncherOptions
+  ) {
     this.logger = logger;
-    this.processLauncher = processLauncher ?? createNodeProcessLauncher();
+    if (processLauncherOrOptions && 'launch' in processLauncherOrOptions) {
+      this.processLauncher = processLauncherOrOptions;
+      this.commandRunner = undefined;
+      this.pathDirs = undefined;
+    } else {
+      this.processLauncher = processLauncherOrOptions?.processLauncher ?? createNodeProcessLauncher();
+      this.commandRunner = processLauncherOrOptions?.commandRunner;
+      this.pathDirs = processLauncherOrOptions?.pathDirs;
+    }
   }
 
   public isGameRunning(gameId: string): boolean {
@@ -114,7 +176,8 @@ export class SafeGameLauncher {
   public checkAvailability(
     game: GameItem | undefined,
     emulators: EmulatorRuntimeStatus[],
-    config: EvoDaemonConfig
+    config: EvoDaemonConfig,
+    nativeLaunchSpecs: Record<string, NativeLaunchSpec> = {}
   ): DaemonAvailabilityCheck {
     if (!game) {
       return {
@@ -160,7 +223,7 @@ export class SafeGameLauncher {
         available: false,
         resolvedPath: game.executablePath ?? null,
         emulatorId: game.emulatorId ?? null,
-        reason: 'El juego está registrado, pero no está instalado localmente.',
+        reason: 'El juego está registrado, pero no está instalado localmente o su ejecutable no pudo verificarse.',
       };
     }
 
@@ -232,8 +295,9 @@ export class SafeGameLauncher {
     }
 
     if (game.sourceId === 'linux-native') {
-      const target = game.executablePath;
-      if (!target) {
+      const spec = nativeLaunchSpecs[game.id];
+      const rawTarget = spec?.executable ?? game.executablePath;
+      if (!rawTarget) {
         return {
           gameId: game.id,
           existsInCatalog: true,
@@ -245,42 +309,29 @@ export class SafeGameLauncher {
           available: false,
           resolvedPath: null,
           emulatorId: null,
-          reason: 'La entrada nativa no define una ruta ejecutable.',
+          reason: 'La entrada nativa no define una ruta ejecutable verificada.',
         };
       }
 
-      if (path.isAbsolute(target)) {
-        const resolved = path.resolve(target);
-        if (!safeExistsSync(resolved) || !isExecutableFileSync(resolved)) {
-          return {
-            gameId: game.id,
-            existsInCatalog: true,
-            recordType: game.recordType,
-            sourceId: game.sourceId,
-            installState: 'not_installed',
-            availabilityState: 'missing_files',
-            launchState: 'invalid_path',
-            available: false,
-            resolvedPath: resolved,
-            emulatorId: null,
-            reason: 'El ejecutable o AppImage no existe o no tiene permisos de ejecución.',
-          };
-        }
+      const resolved = resolveExecutablePath(rawTarget, {
+        pathDirs: this.pathDirs,
+        cwd: spec?.cwd,
+      });
+      if (!resolved || !isExecutableFileSync(resolved)) {
         return {
           gameId: game.id,
           existsInCatalog: true,
           recordType: game.recordType,
           sourceId: game.sourceId,
-          installState: 'installed',
-          availabilityState: 'available',
-          launchState: 'available',
-          available: true,
+          installState: 'not_installed',
+          availabilityState: 'missing_files',
+          launchState: 'invalid_path',
+          available: false,
           resolvedPath: resolved,
           emulatorId: null,
-          reason: 'Ejecutable nativo verificado en disco.',
+          reason: 'El ejecutable o AppImage no existe o no tiene permisos de ejecución.',
         };
       }
-
       return {
         gameId: game.id,
         existsInCatalog: true,
@@ -290,9 +341,9 @@ export class SafeGameLauncher {
         availabilityState: 'available',
         launchState: 'available',
         available: true,
-        resolvedPath: target,
+        resolvedPath: resolved,
         emulatorId: null,
-        reason: 'Entrada nativa .desktop verificada.',
+        reason: 'Ejecutable nativo verificado en disco.',
       };
     }
 
@@ -335,7 +386,8 @@ export class SafeGameLauncher {
     game: GameItem | undefined,
     requestedGameId: string,
     emulators: EmulatorRuntimeStatus[],
-    config: EvoDaemonConfig
+    config: EvoDaemonConfig,
+    nativeLaunchSpecs: Record<string, NativeLaunchSpec> = {}
   ): Promise<DaemonLaunchOutcome> {
     const startedAtIso = new Date().toISOString();
 
@@ -373,7 +425,7 @@ export class SafeGameLauncher {
       };
     }
 
-    const avail = this.checkAvailability(game, emulators, config);
+    const avail = this.checkAvailability(game, emulators, config, nativeLaunchSpecs);
     if (avail.launchState === 'running') {
       return {
         ok: false,
@@ -413,44 +465,126 @@ export class SafeGameLauncher {
       };
     }
 
+    // 1. URI-based PC launchers (Steam, Heroic, Lutris)
+    if (game.sourceId === 'steam' || game.sourceId === 'heroic' || game.sourceId === 'lutris') {
+      let uri = '';
+      if (game.sourceId === 'steam') {
+        if (!game.externalId || !/^\d+$/.test(game.externalId)) {
+          return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'AppID de Steam inválido.', startedAtIso);
+        }
+        uri = `steam://rungameid/${game.externalId}`;
+      } else if (game.sourceId === 'heroic') {
+        const ext = game.externalId || '';
+        const sep = ext.indexOf(':');
+        if (sep <= 0) {
+          return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'Identificador de Heroic inválido.', startedAtIso);
+        }
+        const runner = ext.slice(0, sep);
+        const appName = ext.slice(sep + 1);
+        if ((runner !== 'legendary' && runner !== 'gog') || !/^[a-zA-Z0-9._-]+$/.test(appName)) {
+          return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'Runner o AppName de Heroic no permitido.', startedAtIso);
+        }
+        uri = `heroic://launch/${runner}/${appName}`;
+      } else {
+        const slug = game.externalId || '';
+        if (!/^[a-zA-Z0-9._-]+$/.test(slug)) {
+          return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'Slug de Lutris inválido.', startedAtIso);
+        }
+        uri = `lutris:rungame/${slug}`;
+      }
+
+      const openerName = getUriOpener();
+      const openerPath = resolveExecutablePath(openerName, { pathDirs: this.pathDirs });
+      if (!openerPath) {
+        this.logger.error('launcher', `No se encontró ${openerName} en PATH para abrir ${uri}`);
+        return this.failOutcome(
+          game,
+          'launch_failed',
+          'OPENER_NOT_FOUND',
+          `No se encontró la utilidad "${openerName}" en PATH para abrir ${game.sourceId}.`,
+          startedAtIso
+        );
+      }
+
+      const displayCommand = `${openerPath} ${uri}`;
+      this.logger.info('launcher', `Entregando URI ${game.id} (${game.sourceId}): ${displayCommand}`);
+
+      if (this.commandRunner) {
+        const res = await this.commandRunner.run(openerPath, [uri], 5000);
+        if (!res.ok) {
+          const detail = res.stderr.trim() || `código de salida ${res.code ?? 'desconocido'}`;
+          this.logger.error('launcher', `Fallo de ${openerName} para ${game.id}: ${detail}`);
+          return this.failOutcome(
+            game,
+            'launch_failed',
+            'LAUNCH_REJECTED',
+            `Falló ${openerName} al abrir ${game.sourceId}: ${detail}`,
+            startedAtIso
+          );
+        }
+        return {
+          ok: true,
+          launched: true,
+          state: 'available',
+          gameId: game.id,
+          sourceId: game.sourceId,
+          emulatorId: null,
+          command: displayCommand,
+          pid: null,
+          startedAtIso,
+          errorCode: null,
+          message: `Solicitud entregada al lanzador ${game.sourceId} mediante ${openerName}.`,
+          missingRequirements: [],
+        };
+      }
+
+      // Fallback when no commandRunner is injected (e.g. minimal unit test mock)
+      try {
+        const handle = await this.processLauncher.launch(openerPath, [uri]);
+        return {
+          ok: true,
+          launched: true,
+          state: handle.pid ? 'running' : 'available',
+          gameId: game.id,
+          sourceId: game.sourceId,
+          emulatorId: null,
+          command: displayCommand,
+          pid: handle.pid,
+          startedAtIso,
+          errorCode: null,
+          message: `Solicitud entregada al lanzador ${game.sourceId}.`,
+          missingRequirements: [],
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.logger.error('launcher', `Error al abrir ${uri}: ${message}`);
+        return this.failOutcome(
+          game,
+          'launch_failed',
+          'LAUNCH_REJECTED',
+          `Fallo al iniciar ${openerName}: ${message}`,
+          startedAtIso
+        );
+      }
+    }
+
+    // 2. Native Linux games (.desktop with parsed args or .AppImage)
     let command = '';
     let args: string[] = [];
     let cwd: string | undefined;
 
-    if (game.sourceId === 'steam') {
-      if (!game.externalId || !/^\d+$/.test(game.externalId)) {
-        return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'AppID de Steam inválido.', startedAtIso);
-      }
-      command = getUriOpener();
-      args = [`steam://rungameid/${game.externalId}`];
-    } else if (game.sourceId === 'heroic') {
-      const ext = game.externalId || '';
-      const sep = ext.indexOf(':');
-      if (sep <= 0) {
-        return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'Identificador de Heroic inválido.', startedAtIso);
-      }
-      const runner = ext.slice(0, sep);
-      const appName = ext.slice(sep + 1);
-      if ((runner !== 'legendary' && runner !== 'gog') || !/^[a-zA-Z0-9._-]+$/.test(appName)) {
-        return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'Runner o AppName de Heroic no permitido.', startedAtIso);
-      }
-      command = getUriOpener();
-      args = [`heroic://launch/${runner}/${appName}`];
-    } else if (game.sourceId === 'lutris') {
-      const slug = game.externalId || '';
-      if (!/^[a-zA-Z0-9._-]+$/.test(slug)) {
-        return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'Slug de Lutris inválido.', startedAtIso);
-      }
-      command = getUriOpener();
-      args = [`lutris:rungame/${slug}`];
-    } else if (game.sourceId === 'linux-native') {
+    if (game.sourceId === 'linux-native') {
       const target = avail.resolvedPath;
       if (!target) {
         return this.failOutcome(game, 'invalid_path', 'INVALID_PATH', 'Ejecutable nativo vacío.', startedAtIso);
       }
+      const spec = nativeLaunchSpecs[game.id];
       command = target;
-      args = [];
-      if (path.isAbsolute(target)) {
+      args = spec ? [...spec.args] : [];
+      if (spec?.cwd) {
+        const st = safeStatSync(spec.cwd);
+        if (st && st.isDirectory()) cwd = spec.cwd;
+      } else if (path.isAbsolute(target)) {
         const parent = path.dirname(target);
         const st = safeStatSync(parent);
         if (st && st.isDirectory()) cwd = parent;

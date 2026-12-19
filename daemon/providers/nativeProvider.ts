@@ -7,14 +7,20 @@ import {
   isExecutableFileSync,
   isPathInsideBase,
   parseDesktopEntry,
-  safeExistsSync,
+  parseDesktopExec,
+  resolveExecutablePath,
   safeReadDirSync,
   safeReadTextSync,
   safeStatSync,
   slugifyId,
   titleFromFilename,
 } from '../fsUtils.ts';
-import type { DaemonGameProvider, DaemonScanContext, ProviderScanResult } from './types.ts';
+import type {
+  DaemonGameProvider,
+  DaemonScanContext,
+  NativeLaunchSpec,
+  ProviderScanResult,
+} from './types.ts';
 
 function getDefaultDesktopDirs(): string[] {
   const home = os.homedir();
@@ -54,21 +60,6 @@ function isLauncherManagedShortcut(entry: Record<string, string>, fileName: stri
   return false;
 }
 
-function extractFirstExecToken(execLine: string): string | null {
-  const trimmed = execLine.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith('"')) {
-    const endQuote = trimmed.indexOf('"', 1);
-    return endQuote > 1 ? trimmed.slice(1, endQuote) : null;
-  }
-  if (trimmed.startsWith("'")) {
-    const endQuote = trimmed.indexOf("'", 1);
-    return endQuote > 1 ? trimmed.slice(1, endQuote) : null;
-  }
-  const spaceIdx = trimmed.indexOf(' ');
-  return spaceIdx > 0 ? trimmed.slice(0, spaceIdx) : trimmed;
-}
-
 function isGameCategory(categoriesRaw: string | undefined): boolean {
   if (!categoriesRaw) return false;
   return categoriesRaw
@@ -77,13 +68,21 @@ function isGameCategory(categoriesRaw: string | undefined): boolean {
     .includes('game');
 }
 
+function resolveWorkingDir(rawPath: string | undefined): string | undefined {
+  if (!rawPath || !rawPath.trim()) return undefined;
+  const resolved = path.resolve(rawPath.trim());
+  const st = safeStatSync(resolved);
+  return st && st.isDirectory() ? resolved : undefined;
+}
+
 export class NativeLinuxProvider implements DaemonGameProvider {
   public readonly id = 'linux-native' as const;
 
   public async scan(ctx: DaemonScanContext): Promise<ProviderScanResult> {
     const desktopDirs = ctx.desktopDirs ?? getDefaultDesktopDirs();
     const byId = new Map<string, GameItem>();
-    const seenPaths = new Set<string>();
+    const nativeLaunchSpecs: Record<string, NativeLaunchSpec> = {};
+    const seenKeys = new Set<string>();
     let scannedAnyDir = false;
 
     // 1. FreeDesktop `.desktop` entries strictly marked with Categories=Game
@@ -93,7 +92,8 @@ export class NativeLinuxProvider implements DaemonGameProvider {
       if (!stat || !stat.isDirectory()) continue;
       scannedAnyDir = true;
 
-      for (const entry of safeReadDirSync(dir)) {
+      const entries = safeReadDirSync(dir).sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
         if (!entry.isFile() || !entry.name.endsWith('.desktop')) continue;
         const desktopPath = path.join(dir, entry.name);
         const content = safeReadTextSync(desktopPath);
@@ -109,32 +109,51 @@ export class NativeLinuxProvider implements DaemonGameProvider {
         const execLine = parsed.Exec?.trim();
         if (!name || !execLine) continue;
 
-        const execToken = extractFirstExecToken(execLine);
-        if (!execToken) continue;
+        const parsedExec = parseDesktopExec(execLine);
+        if (!parsedExec) continue;
 
-        // Validate executable presence only if it is an absolute path
-        const isAbs = path.isAbsolute(execToken);
-        const exists = isAbs ? safeExistsSync(execToken) : true;
-        const normalizedKey = isAbs ? path.resolve(execToken) : execToken;
-        if (seenPaths.has(normalizedKey)) continue;
-        seenPaths.add(normalizedKey);
+        const cwd = resolveWorkingDir(parsed.Path);
+        const resolvedExecutable = resolveExecutablePath(parsedExec.executable, {
+          pathDirs: ctx.pathDirs,
+          cwd,
+        });
+
+        const isVerified = resolvedExecutable !== null;
+        const normalizedKey = resolvedExecutable
+          ? `${resolvedExecutable}::${parsedExec.args.join(' ')}`
+          : `unverified::${entry.name}::${parsedExec.executable}`;
+        if (seenKeys.has(normalizedKey)) continue;
+        seenKeys.add(normalizedKey);
 
         const id = `native-desktop-${slugifyId(name)}`;
         if (byId.has(id)) continue;
+
+        const displayCommand = [resolvedExecutable ?? parsedExec.executable, ...parsedExec.args].join(' ');
+        if (resolvedExecutable) {
+          nativeLaunchSpecs[id] = {
+            executable: resolvedExecutable,
+            args: parsedExec.args,
+            cwd: cwd ?? path.dirname(resolvedExecutable),
+          };
+        }
 
         byId.set(id, {
           id,
           title: name,
           platformId: 'pc',
           recordType: 'REAL',
-          installState: exists ? 'installed' : 'not_installed',
-          availabilityState: exists ? 'available' : 'missing_files',
+          installState: isVerified ? 'installed' : 'not_installed',
+          availabilityState: isVerified ? 'available' : 'missing_files',
           sourceId: 'linux-native',
           year: 0,
           genre: 'PC',
           developer: 'Linux Native',
-          summaryEs: `Entrada .desktop con categoría Game (${entry.name}).`,
-          summaryEn: `FreeDesktop .desktop entry categorized as Game (${entry.name}).`,
+          summaryEs: isVerified
+            ? `Entrada .desktop verificada (${entry.name}) → ${resolvedExecutable}.`
+            : `Entrada .desktop detectada (${entry.name}), pero el ejecutable "${parsedExec.executable}" no se encontró o no es ejecutable.`,
+          summaryEn: isVerified
+            ? `Verified .desktop entry (${entry.name}) → ${resolvedExecutable}.`
+            : `Detected .desktop entry (${entry.name}), but executable "${parsedExec.executable}" was not found or is not executable.`,
           coverVariant: 'monolith',
           coverAccent: '#F5E100',
           verificationStatus: 'REAL',
@@ -143,11 +162,11 @@ export class NativeLinuxProvider implements DaemonGameProvider {
           estimatedSizeGb: 0,
           playTimeMinutes: 0,
           lastPlayedIso: null,
-          plannedCommand: execToken,
+          plannedCommand: displayCommand,
           region: 'GLOBAL',
-          ratingLabel: 'NATIVE',
+          ratingLabel: isVerified ? 'NATIVE' : 'MISSING',
           externalId: entry.name,
-          executablePath: isAbs ? path.resolve(execToken) : execToken,
+          executablePath: resolvedExecutable,
           emulatorId: null,
           originLabel: 'Linux (.desktop)',
         });
@@ -161,20 +180,29 @@ export class NativeLinuxProvider implements DaemonGameProvider {
       if (!stat || !stat.isDirectory()) continue;
       scannedAnyDir = true;
 
-      for (const entry of safeReadDirSync(baseDir)) {
+      const entries = safeReadDirSync(baseDir).sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
         if (!entry.isFile()) continue;
         if (!entry.name.toLowerCase().endsWith('.appimage')) continue;
 
         const fullPath = path.resolve(baseDir, entry.name);
         if (!isPathInsideBase(fullPath, baseDir)) continue;
-        if (seenPaths.has(fullPath)) continue;
-        seenPaths.add(fullPath);
+        if (seenKeys.has(fullPath)) continue;
+        seenKeys.add(fullPath);
 
         const fileStat = safeStatSync(fullPath);
         const executable = isExecutableFileSync(fullPath);
         const title = titleFromFilename(fullPath);
         const id = `native-appimage-${slugifyId(title)}`;
         if (byId.has(id)) continue;
+
+        if (executable) {
+          nativeLaunchSpecs[id] = {
+            executable: fullPath,
+            args: [],
+            cwd: path.dirname(fullPath),
+          };
+        }
 
         byId.set(id, {
           id,
@@ -203,7 +231,7 @@ export class NativeLinuxProvider implements DaemonGameProvider {
           lastPlayedIso: null,
           plannedCommand: fullPath,
           region: 'GLOBAL',
-          ratingLabel: 'APPIMAGE',
+          ratingLabel: executable ? 'APPIMAGE' : 'NO EXEC',
           externalId: entry.name,
           executablePath: fullPath,
           emulatorId: null,
@@ -214,7 +242,7 @@ export class NativeLinuxProvider implements DaemonGameProvider {
 
     const games = Array.from(byId.values()).sort((a, b) => a.title.localeCompare(b.title));
     const installedCount = games.filter((g) => g.installState === 'installed').length;
-    ctx.logger.info('linux-native', `Juegos nativos detectados: ${games.length} (${installedCount} listos).`);
+    ctx.logger.info('linux-native', `Juegos nativos detectados: ${games.length} (${installedCount} verificados).`);
 
     const source: GameSourceDescriptor = {
       id: 'linux-native',
@@ -226,9 +254,9 @@ export class NativeLinuxProvider implements DaemonGameProvider {
       supportsInstallCheck: true,
       supportsLaunch: true,
       reason: scannedAnyDir
-        ? `Escaneadas entradas .desktop (Categories=Game) y archivos .AppImage configurados (${installedCount} listo(s)).`
+        ? `Escaneadas entradas .desktop (Categories=Game con Exec/PATH verificado) y .AppImage (${installedCount} listo(s)).`
         : 'No existen directorios nativos ni .desktop configurados.',
     };
-    return { source, games };
+    return { source, games, nativeLaunchSpecs };
   }
 }

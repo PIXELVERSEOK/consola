@@ -30,9 +30,16 @@ export interface ProcessLauncher {
   launch(command: string, args: string[], cwd?: string): Promise<SpawnedProcessHandle>;
 }
 
+export interface NativeLaunchSpec {
+  executable: string;
+  args: string[];
+  cwd?: string;
+}
+
 export interface ProviderScanResult {
   source: GameSourceDescriptor;
   games: GameItem[];
+  nativeLaunchSpecs?: Record<string, NativeLaunchSpec>;
 }
 
 export interface DaemonGameProvider {

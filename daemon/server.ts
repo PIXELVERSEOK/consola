@@ -25,6 +25,7 @@ import type {
   CommandRunner,
   DaemonEmulatorProvider,
   DaemonGameProvider,
+  NativeLaunchSpec,
   ProcessLauncher,
 } from './providers/types.ts';
 
@@ -50,6 +51,7 @@ export interface DaemonRuntimeState {
   emulators: EmulatorRuntimeStatus[];
   games: GameItem[];
   sources: GameSourceDescriptor[];
+  nativeLaunchSpecs: Record<string, NativeLaunchSpec>;
 }
 
 function isLoopbackBindHost(host: string): boolean {
@@ -203,7 +205,11 @@ export class EvoDaemonServer {
     this.persistConfig = options.persistConfig ?? Boolean(options.configPath);
     this.logger = options.logger ?? new DaemonLogger({ logFilePath: this.config.logFilePath });
     this.commandRunner = options.commandRunner ?? createNodeCommandRunner();
-    this.launcher = new SafeGameLauncher(this.logger, options.processLauncher);
+    this.launcher = new SafeGameLauncher(this.logger, {
+      processLauncher: options.processLauncher,
+      commandRunner: this.commandRunner,
+      pathDirs: options.pathDirs,
+    });
     this.emulatorProvider = options.emulatorProvider ?? defaultEmulatorProvider;
     this.gameProviders = options.gameProviders ?? DEFAULT_GAME_PROVIDERS;
     this.desktopDirs = options.desktopDirs;
@@ -215,6 +221,7 @@ export class EvoDaemonServer {
       emulators: [],
       games: [],
       sources: [],
+      nativeLaunchSpecs: {},
     };
 
     this.server = http.createServer((req, res) => {
@@ -250,6 +257,7 @@ export class EvoDaemonServer {
       emulators: result.emulators,
       games: result.games,
       sources: result.sources,
+      nativeLaunchSpecs: result.nativeLaunchSpecs,
     };
     return this.state;
   }
@@ -401,7 +409,13 @@ export class EvoDaemonServer {
 
         // Security: never trust commands or paths from frontend; look up strictly in daemon's scanned catalog
         const game = this.state.games.find((g) => g.id === gameId);
-        const outcome = await this.launcher.launch(game, gameId, this.state.emulators, this.config);
+        const outcome = await this.launcher.launch(
+          game,
+          gameId,
+          this.state.emulators,
+          this.config,
+          this.state.nativeLaunchSpecs
+        );
         const statusCode = outcome.ok
           ? 200
           : outcome.state === 'invalid_path' && !game
@@ -418,7 +432,12 @@ export class EvoDaemonServer {
       if (method === 'GET' && availMatch) {
         const gameId = decodeURIComponent(availMatch[1]);
         const game = this.state.games.find((g) => g.id === gameId);
-        const result = this.launcher.checkAvailability(game, this.state.emulators, this.config);
+        const result = this.launcher.checkAvailability(
+          game,
+          this.state.emulators,
+          this.config,
+          this.state.nativeLaunchSpecs
+        );
         result.gameId = gameId;
         sendJson(res, game ? 200 : 404, result, origin, this.config);
         return;

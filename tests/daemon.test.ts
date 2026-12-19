@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createDefaultConfig, type EvoDaemonConfig } from '../daemon/config.ts';
+import { parseDesktopExec } from '../daemon/fsUtils.ts';
+import { HardwareTelemetrySampler, probeSystemHardwareWithOptions } from '../daemon/hardware.ts';
 import { SafeGameLauncher } from '../daemon/launcher.ts';
 import { DaemonLogger } from '../daemon/logger.ts';
 import { SystemEmulatorProvider } from '../daemon/providers/emulatorProvider.ts';
@@ -308,6 +311,7 @@ async function main(): Promise<void> {
         commandRunner: emptyRunner,
         emulators: [],
         desktopDirs: [desktopDir],
+        pathDirs: [],
       };
       const res = await new NativeLinuxProvider().scan(ctx);
       assert.equal(res.source.status, 'available');
@@ -715,6 +719,332 @@ async function main(): Promise<void> {
       assert.ok(postStopLib.error !== null);
     } finally {
       await daemon.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 10. Phase 2.1: .desktop Exec parsing, PATH lookup, relative Path=, and missing/non-exec binaries
+  await runTest('Native .desktop Exec parses args/field codes, resolves PATH & relative paths, and rejects missing executables', async () => {
+    const tmp = makeTempDir('native-exec');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const desktopDir = path.join(tmp, 'desktop');
+      const binDir = path.join(tmp, 'path-bin');
+      const workDir = path.join(tmp, 'game-dir');
+      fs.mkdirSync(desktopDir, { recursive: true });
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.mkdirSync(path.join(workDir, 'bin'), { recursive: true });
+
+      const pathGame = path.join(binDir, 'open-shooter');
+      const relGame = path.join(workDir, 'bin', 'launch-me');
+      const nonExecGame = path.join(workDir, 'not-exec');
+      makeExecutable(pathGame);
+      makeExecutable(relGame);
+      fs.writeFileSync(nonExecGame, '#!/bin/sh\necho hi\n', 'utf8');
+      if (process.platform !== 'win32') {
+        fs.chmodSync(nonExecGame, 0o644);
+      }
+
+      // Direct tokenizer check
+      const parsed = parseDesktopExec('open-shooter --fullscreen "--title=Evo 100%%" %F %u');
+      assert.deepEqual(parsed, {
+        executable: 'open-shooter',
+        args: ['--fullscreen', '--title=Evo 100%'],
+      });
+      assert.equal(parseDesktopExec('broken "unterminated'), null);
+
+      // Bare command in PATH with arguments and field codes
+      fs.writeFileSync(
+        path.join(desktopDir, 'shooter.desktop'),
+        '[Desktop Entry]\nType=Application\nName=Open Shooter\nExec=open-shooter --fullscreen --mode=arena %U\nCategories=Game;\n',
+        'utf8'
+      );
+      // Bare command NOT in PATH
+      fs.writeFileSync(
+        path.join(desktopDir, 'ghost.desktop'),
+        '[Desktop Entry]\nType=Application\nName=Ghost Game\nExec=nonexistent-binary-xyz --play\nCategories=Game;\n',
+        'utf8'
+      );
+      // Relative path resolved via Path=
+      fs.writeFileSync(
+        path.join(desktopDir, 'rel.desktop'),
+        `[Desktop Entry]\nType=Application\nName=Relative Game\nPath=${workDir}\nExec=./bin/launch-me --safe\nCategories=Game;\n`,
+        'utf8'
+      );
+      // Relative path without Path= (cannot be verified)
+      fs.writeFileSync(
+        path.join(desktopDir, 'rel-bad.desktop'),
+        '[Desktop Entry]\nType=Application\nName=Relative Broken\nExec=./bin/launch-me\nCategories=Game;\n',
+        'utf8'
+      );
+      // Existing file without execute bit on POSIX
+      if (process.platform !== 'win32') {
+        fs.writeFileSync(
+          path.join(desktopDir, 'noexec.desktop'),
+          `[Desktop Entry]\nType=Application\nName=No Exec Game\nExec=${nonExecGame}\nCategories=Game;\n`,
+          'utf8'
+        );
+      }
+
+      const res = await new NativeLinuxProvider().scan({
+        config: cfg,
+        logger: makeSilentLogger(),
+        commandRunner: emptyRunner,
+        emulators: [],
+        desktopDirs: [desktopDir],
+        pathDirs: [binDir],
+      });
+
+      const shooter = res.games.find((g) => g.title === 'Open Shooter');
+      const ghost = res.games.find((g) => g.title === 'Ghost Game');
+      const rel = res.games.find((g) => g.title === 'Relative Game');
+      const relBad = res.games.find((g) => g.title === 'Relative Broken');
+
+      assert.equal(shooter?.installState, 'installed');
+      assert.equal(shooter?.executablePath, path.resolve(pathGame));
+      assert.deepEqual(res.nativeLaunchSpecs?.[shooter!.id]?.args, ['--fullscreen', '--mode=arena']);
+
+      assert.equal(ghost?.installState, 'not_installed');
+      assert.equal(ghost?.availabilityState, 'missing_files');
+      assert.equal(ghost?.executablePath, null);
+
+      assert.equal(rel?.installState, 'installed');
+      assert.equal(rel?.executablePath, path.resolve(relGame));
+      assert.equal(res.nativeLaunchSpecs?.[rel!.id]?.cwd, path.resolve(workDir));
+
+      assert.equal(relBad?.installState, 'not_installed');
+      assert.equal(relBad?.executablePath, null);
+
+      if (process.platform !== 'win32') {
+        const noExec = res.games.find((g) => g.title === 'No Exec Game');
+        assert.equal(noExec?.installState, 'not_installed');
+        assert.equal(noExec?.executablePath, null);
+      }
+
+      // Confirm SafeGameLauncher forwards parsed args & cwd with shell: false
+      let launchedCall: { command: string; args: string[]; cwd?: string } | null = null;
+      const launcher = new SafeGameLauncher(makeSilentLogger(), {
+        pathDirs: [binDir],
+        processLauncher: {
+          async launch(command, args, cwd) {
+            launchedCall = { command, args, cwd };
+            return { pid: 12345 };
+          },
+        },
+      });
+      const launchOutcome = await launcher.launch(
+        shooter,
+        shooter!.id,
+        [],
+        cfg,
+        res.nativeLaunchSpecs
+      );
+      assert.equal(launchOutcome.ok, true);
+      assert.deepEqual(launchedCall, {
+        command: path.resolve(pathGame),
+        args: ['--fullscreen', '--mode=arena'],
+        cwd: path.resolve(binDir),
+      });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 11. Phase 2.1: Unified install.sh & uninstall.sh lifecycle (no orphan files or placeholders)
+  await runTest('install.sh renders unified systemd unit reproducibly and uninstall.sh removes all orphan artifacts', () => {
+    if (process.platform === 'win32') return;
+    const tmp = makeTempDir('systemd');
+    try {
+      const xdgData = path.join(tmp, 'data');
+      const xdgConfig = path.join(tmp, 'config');
+      const xdgState = path.join(tmp, 'state');
+      const appDir = path.join(xdgData, 'evo-console-os');
+      const unitFile = path.join(xdgConfig, 'systemd', 'user', 'evo-daemon.service');
+      const dropInDir = path.join(xdgConfig, 'systemd', 'user', 'evo-daemon.service.d');
+      const env = {
+        ...process.env,
+        XDG_DATA_HOME: xdgData,
+        XDG_CONFIG_HOME: xdgConfig,
+        XDG_STATE_HOME: xdgState,
+        EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+        EVO_SKIP_NODE_MODULES_COPY: '1',
+      };
+
+      execFileSync('bash', ['daemon/install.sh'], { env, stdio: 'pipe' });
+      assert.ok(fs.existsSync(unitFile));
+      assert.ok(fs.existsSync(path.join(appDir, 'daemon', 'index.ts')));
+      assert.ok(fs.existsSync(path.join(appDir, 'src', 'types', 'evo.ts')));
+      assert.ok(fs.existsSync(path.join(appDir, 'package.json')));
+
+      const unitContent = fs.readFileSync(unitFile, 'utf8');
+      assert.ok(!unitContent.includes('__APP_DIR__'));
+      assert.ok(!unitContent.includes('__NODE_BIN__'));
+      assert.ok(!unitContent.includes('__TSX_CLI__'));
+      assert.ok(!unitContent.includes('__CONFIG_FILE__'));
+      assert.ok(!unitContent.includes('__LOG_FILE__'));
+      assert.ok(unitContent.includes(`WorkingDirectory=${appDir}`));
+      assert.ok(unitContent.includes(`${appDir}/daemon/index.ts`));
+
+      // Simulate an extra drop-in directory and verify uninstall cleans everything
+      fs.mkdirSync(dropInDir, { recursive: true });
+      fs.writeFileSync(path.join(dropInDir, 'override.conf'), '[Service]\n', 'utf8');
+
+      execFileSync('bash', ['daemon/uninstall.sh'], { env, stdio: 'pipe' });
+      assert.ok(!fs.existsSync(unitFile));
+      assert.ok(!fs.existsSync(dropInDir));
+      assert.ok(!fs.existsSync(appDir));
+      assert.ok(fs.existsSync(path.join(xdgConfig, 'evo-console-os')));
+
+      // --purge removes config and state dirs too
+      execFileSync('bash', ['daemon/uninstall.sh', '--purge'], { env, stdio: 'pipe' });
+      assert.ok(!fs.existsSync(path.join(xdgConfig, 'evo-console-os')));
+      assert.ok(!fs.existsSync(path.join(xdgState, 'evo-console-os')));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 12. Phase 2.1: Steam/Heroic/Lutris URI launch validation and xdg-open error handling
+  await runTest('SafeGameLauncher handles missing xdg-open and non-zero xdg-open exits without declaring games launched', async () => {
+    const tmp = makeTempDir('xdg');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const binDir = path.join(tmp, 'bins');
+      const steamDir = path.join(tmp, 'steam-game');
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.mkdirSync(steamDir, { recursive: true });
+
+      const steamGame = {
+        id: 'steam-400',
+        title: 'Portal',
+        platformId: 'pc',
+        recordType: 'REAL' as const,
+        installState: 'installed' as const,
+        availabilityState: 'available' as const,
+        sourceId: 'steam' as const,
+        year: 0,
+        genre: 'PC',
+        developer: 'Steam',
+        summaryEs: '',
+        summaryEn: '',
+        coverVariant: 'monolith' as const,
+        coverAccent: '#0EA5FF',
+        verificationStatus: 'REAL' as const,
+        isDemoData: false,
+        installedDemo: false,
+        estimatedSizeGb: 0,
+        playTimeMinutes: 0,
+        lastPlayedIso: null,
+        plannedCommand: 'steam://rungameid/400',
+        region: 'GLOBAL',
+        ratingLabel: 'STEAM',
+        externalId: '400',
+        executablePath: steamDir,
+      };
+
+      // Case A: opener missing on PATH
+      const missingOpenerLauncher = new SafeGameLauncher(makeSilentLogger(), {
+        pathDirs: [binDir],
+        commandRunner: emptyRunner,
+      });
+      const resMissing = await missingOpenerLauncher.launch(steamGame, steamGame.id, [], cfg);
+      assert.equal(resMissing.ok, false);
+      assert.equal(resMissing.launched, false);
+      assert.equal(resMissing.state, 'launch_failed');
+      assert.equal(resMissing.errorCode, 'OPENER_NOT_FOUND');
+
+      // Case B: xdg-open exists but exits non-zero (e.g. code 3 = no handler)
+      const openerName = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
+      makeExecutable(path.join(binDir, openerName));
+
+      const failingLauncher = new SafeGameLauncher(makeSilentLogger(), {
+        pathDirs: [binDir],
+        commandRunner: {
+          async run() {
+            return { ok: false, stdout: '', stderr: 'no handler for steam://', code: 3 };
+          },
+        },
+      });
+      const resFail = await failingLauncher.launch(steamGame, steamGame.id, [], cfg);
+      assert.equal(resFail.ok, false);
+      assert.equal(resFail.launched, false);
+      assert.equal(resFail.state, 'launch_failed');
+      assert.equal(resFail.errorCode, 'LAUNCH_REJECTED');
+      assert.ok(resFail.message.includes('no handler'));
+
+      // Case C: xdg-open exits 0 (handed off cleanly without fake running PID)
+      let seenArgs: string[] = [];
+      const okLauncher = new SafeGameLauncher(makeSilentLogger(), {
+        pathDirs: [binDir],
+        commandRunner: {
+          async run(_cmd, args) {
+            seenArgs = args;
+            return { ok: true, stdout: '', stderr: '', code: 0 };
+          },
+        },
+      });
+      const resOk = await okLauncher.launch(steamGame, steamGame.id, [], cfg);
+      assert.equal(resOk.ok, true);
+      assert.equal(resOk.launched, true);
+      assert.equal(resOk.state, 'available');
+      assert.equal(resOk.pid, null);
+      assert.deepEqual(seenArgs, ['steam://rungameid/400']);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 13. Phase 2.1: Intel GPU DRM/sysfs detection & temporal CPU/energy sampling
+  await runTest('Hardware probe detects Intel GPU via sysfs/DRM, samples CPU/energy deltas, and leaves unavailable metrics null', () => {
+    const tmp = makeTempDir('intel-sysfs');
+    try {
+      const cardDir = path.join(tmp, 'class', 'drm', 'card0');
+      const hwmonDir = path.join(cardDir, 'device', 'hwmon', 'hwmon0');
+      const cpuHwmonDir = path.join(tmp, 'class', 'hwmon', 'hwmon1');
+      fs.mkdirSync(hwmonDir, { recursive: true });
+      fs.mkdirSync(cpuHwmonDir, { recursive: true });
+
+      fs.writeFileSync(path.join(cardDir, 'device', 'vendor'), '0x8086\n', 'utf8');
+      fs.writeFileSync(path.join(cardDir, 'device', 'device'), '0x9a49\n', 'utf8');
+      fs.writeFileSync(path.join(cardDir, 'gt_act_freq_mhz'), '1150\n', 'utf8');
+      fs.writeFileSync(path.join(hwmonDir, 'temp1_input'), '56500\n', 'utf8');
+      fs.writeFileSync(path.join(hwmonDir, 'energy1_input'), '10000000\n', 'utf8'); // 10 J
+      fs.writeFileSync(path.join(cpuHwmonDir, 'name'), 'coretemp\n', 'utf8');
+      fs.writeFileSync(path.join(cpuHwmonDir, 'temp1_input'), '61000\n', 'utf8');
+
+      const sampler = new HardwareTelemetrySampler();
+      const first = probeSystemHardwareWithOptions({
+        sysfsRoot: tmp,
+        sampler,
+        forceLinuxProbe: true,
+        nowMs: 1000,
+        cpuSample: { idle: 800, total: 1000, timestampMs: 1000 },
+      });
+
+      assert.equal(first.gpus.length, 1);
+      assert.equal(first.gpus[0].vendor, 'intel');
+      assert.equal(first.gpus[0].tempC, 56.5);
+      assert.equal(first.gpus[0].freqMhz, 1150);
+      assert.equal(first.gpus[0].usagePct, null); // Never invented without sysfs file
+      assert.equal(first.sensors.cpuTempC, 61);
+      assert.equal(first.sensors.gpuTempC, 56.5);
+      assert.equal(first.sensors.cpuUsagePct, null); // First sample records baseline
+      assert.equal(first.sensors.powerTdpWatts, null); // First energy sample records baseline
+
+      // Second sample 1000ms later: +25% CPU busy, +12 J energy => 12.0 W
+      fs.writeFileSync(path.join(hwmonDir, 'energy1_input'), '22000000\n', 'utf8');
+      const second = probeSystemHardwareWithOptions({
+        sysfsRoot: tmp,
+        sampler,
+        forceLinuxProbe: true,
+        nowMs: 2000,
+        cpuSample: { idle: 1550, total: 2000, timestampMs: 2000 },
+      });
+
+      assert.equal(second.sensors.cpuUsagePct, 25);
+      assert.equal(second.sensors.powerTdpWatts, 12);
+      assert.equal(second.sensors.gpuUsagePct, null);
+    } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

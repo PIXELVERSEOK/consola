@@ -68,6 +68,7 @@ export interface FullLibraryScanResult {
   emulators: EmulatorRuntimeStatus[];
   games: GameItem[];
   sources: GameSourceDescriptor[];
+  nativeLaunchSpecs: Record<string, import('./types.ts').NativeLaunchSpec>;
 }
 
 export async function runFullLibraryScan(
@@ -86,11 +87,15 @@ export async function runFullLibraryScan(
   const games: GameItem[] = [];
   const seenIds = new Set<string>();
   const sources: GameSourceDescriptor[] = [];
+  const nativeLaunchSpecs: Record<string, import('./types.ts').NativeLaunchSpec> = {};
 
   for (const provider of gameProviders) {
     try {
       const result = await provider.scan(scanCtx);
       sources.push(result.source);
+      if (result.nativeLaunchSpecs) {
+        Object.assign(nativeLaunchSpecs, result.nativeLaunchSpecs);
+      }
       for (const game of result.games) {
         if (!seenIds.has(game.id)) {
           seenIds.add(game.id);
@@ -119,5 +124,6 @@ export async function runFullLibraryScan(
     emulators,
     games,
     sources,
+    nativeLaunchSpecs,
   };
 }

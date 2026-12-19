@@ -1,67 +1,69 @@
-# EVO Linux Daemon 0.1
+# EVO Linux Daemon 0.1 (Fase 2.1)
 
 Servicio local HTTP de **EVO Console OS** encargado de conectar el frontend React (`LinuxPlatformAdapter` / `linuxBridge.ts`) con el sistema Linux real.
 
 - Escucha exclusivamente en loopback: **`http://127.0.0.1:47610`**.
 - Sin privilegios de root (`systemd --user`, `NoNewPrivileges=true`).
-- Sin ejecución por shell: los lanzamientos usan `spawn(cmd, args, { shell: false })` con argumentos separados.
+- Plantilla única `daemon/systemd/evo-daemon.service` renderizada por `daemon/install.sh` hacia un runtime autónomo en `~/.local/share/evo-console-os` (independiente de la ubicación del repositorio).
+- Lanzamientos seguros sin shell (`spawn(cmd, args, { shell: false })`) y captura real de errores de `xdg-open` y procesos.
 - Reutiliza Node.js 20+ y `tsx` del repositorio (cero dependencias externas adicionales).
+
+## Estado real de implementación vs prueba física
+
+| Área | Implementado | Verificado en pruebas automatizadas | Pendiente de prueba física en Linux |
+| --- | --- | --- | --- |
+| Steam (`libraryfolders.vdf`, `appmanifest_*.acf`, nativo + Flatpak) | Sí | Sí (`tests/daemon.test.ts`) | Verificación con cuenta/cliente Steam real |
+| Heroic (Epic/Legendary + GOG `installed.json`) | Sí | Sí (`tests/daemon.test.ts`) | Verificación con biblioteca Heroic real |
+| Lutris (YAML `games/*.yml`, `*.yaml`) | Sí | Sí (`tests/daemon.test.ts`) | SQLite `pga.db` no soportado en 0.1 |
+| Nativo (`.desktop` `Categories=Game` + `.AppImage`) | Sí (parseo `Exec` con args/códigos de campo, `Path=`, `PATH`, `+x`) | Sí (`tests/daemon.test.ts`) | Variantes de `.desktop` en Fedora/Bazzite/Ubuntu |
+| ROMs + detector de emuladores (15 emuladores, inc. `cemu`) | Sí (`flatpak list` + `PATH`) | Sí (`tests/daemon.test.ts`) | Ejecución real con ROMs e imágenes Flatpak |
+| Lanzador (`xdg-open`, `OPENER_NOT_FOUND`, salida no-cero, salida temprana) | Sí | Sí (`tests/daemon.test.ts`) | Handoff real D-Bus/Wayland |
+| Instalador/Desinstalador `systemd --user` | Sí (plantilla única + copia autónoma + `--purge`) | Sí (render y limpieza sin huérfanos con `EVO_SYSTEMD_SKIP_SYSTEMCTL=1`) | `systemctl --user start/restart/stop/enable` en sesión gráfica Linux |
+| Telemetría CPU y GPU Intel (`sysfs`/`DRM`/`hwmon`) | Sí (`0x8086`, `temp1_input`, `gt_act_freq_mhz`, `energy1_input` delta, CPU tick delta) | Sí (árbol `sysfs` simulado y doble muestra temporal) | Lectura en GPU Intel (`i915`/`xe`) y AMD reales |
+| Perfiles TDP / `cpufreq` / `rpm-ostree` / SDL3 / Gamescope | Parcial (perfiles persistidos en `daemon.json`) | Persistencia HTTP verificada | Helper privilegiado de kernel e integración de hardware |
 
 ## Requisitos
 
-- Linux (probado para Fedora / Bazzite / Ubuntu / Arch / SteamOS).
-- Node.js `>= 20.19.0` y dependencias instaladas (`npm install`).
-- Opcionales según lo que uses: `flatpak`, Steam, Heroic Games Launcher, Lutris, `xdg-open`.
+- Linux (diseñado para Fedora Atomic / Bazzite / Ubuntu / Arch / SteamOS).
+- Node.js `>= 20.19.0` y dependencias instaladas (`npm ci` o `npm install`).
+- Opcionales según uso: `flatpak`, Steam, Heroic Games Launcher, Lutris, `xdg-open`.
 
-> **Compatibilidad en Windows (desarrollo):** El daemon y sus pruebas unitarias pueden ejecutarse en Windows para desarrollo local (`npm run daemon:start` / `npm run daemon:test`). Las funciones exclusivas de Linux (`systemd --user`, `flatpak`, lectura térmica `sysfs`/`hwmon`) se degradan de forma honesta devolviendo `null` o estado no disponible sin inventar valores.
+> **Compatibilidad en Windows (desarrollo):** El daemon y sus pruebas pueden ejecutarse en Windows (`npm run daemon:start` / `npm run daemon:test`). Los subsistemas exclusivos de Linux (`systemd --user`, `flatpak`, `sysfs`/`DRM`/`hwmon`) devuelven `null` o estado no disponible sin inventar valores.
 
-## Instalación como servicio `systemd --user`
+## Instalación y gestión del servicio `systemd --user`
 
 ```bash
 chmod +x daemon/install.sh daemon/uninstall.sh
 ./daemon/install.sh
+
+# Ciclo de vida del servicio
+systemctl --user status evo-daemon.service
+systemctl --user start evo-daemon.service
+systemctl --user restart evo-daemon.service
+systemctl --user stop evo-daemon.service
+journalctl --user -u evo-daemon.service -f
+
+# Desinstalación limpia (conserva daemon.json y logs)
+./daemon/uninstall.sh
+
+# Desinstalación total (incluye configuración y logs)
+./daemon/uninstall.sh --purge
 ```
 
 ## Ejecución manual y utilidades CLI
 
 ```bash
-# Iniciar daemon en primer plano
 npm run daemon:start
-
-# Consultar estado del servicio activo
 npx tsx daemon/index.ts --status
-
-# Obtener diagnóstico completo (hardware, proveedores, contadores, últimos logs)
 npx tsx daemon/index.ts --diagnostics
-
-# Forzar reescaneo de biblioteca y emuladores sin reiniciar
 npx tsx daemon/index.ts --rescan
-
-# Verificar servicio systemd
-systemctl --user status evo-daemon.service
-journalctl --user -u evo-daemon.service -f
-```
-
-## Desinstalación
-
-```bash
-./daemon/uninstall.sh
 ```
 
 ## Configuración persistente
 
-Archivo generado automáticamente en:
-
-- Linux: `~/.config/evo-console-os/daemon.json` (o `$XDG_CONFIG_HOME/evo-console-os/daemon.json`).
-- Sobreescribible con `EVO_DAEMON_CONFIG=/ruta/daemon.json` o `--config /ruta/daemon.json`.
-
-Campos principales:
-
-- `romDirs`: array de `{ "path": "/ruta/roms", "platformId": "ps2" }` (`platformId` es opcional).
-- `nativeGameDirs`: carpetas donde buscar archivos `.AppImage` (no trata binarios arbitrarios como juegos).
-- `steamDirs`, `heroicDirs`, `lutrisDirs`: rutas nativas y Flatpak escaneadas.
-- `allowedOrigins`: orígenes locales autorizados para CORS.
-- `logFilePath`: ruta del archivo de logs (`~/.local/state/evo-console-os/daemon.log`).
+- Ruta por defecto: `~/.config/evo-console-os/daemon.json` (`$XDG_CONFIG_HOME/evo-console-os/daemon.json`).
+- Variables opcionales: `EVO_DAEMON_CONFIG`, `EVO_DAEMON_LOG`, `EVO_APP_DIR`.
+- Campos: `romDirs`, `nativeGameDirs`, `steamDirs`, `heroicDirs`, `lutrisDirs`, `allowedOrigins`, `logFilePath`, `performanceProfile`.
 
 ## Endpoints HTTP (`/v1/*`)
 
@@ -69,21 +71,14 @@ Campos principales:
 | --- | --- | --- |
 | `GET` | `/v1/status` | Estado, versión del daemon, sistema base y contadores |
 | `GET` | `/v1/capabilities` | Capacidades reales detectadas |
-| `GET` | `/v1/hardware` | Hardware OS + sensores `sysfs`/`hwmon` reales (o `null`) |
+| `GET` | `/v1/hardware` | Hardware OS, `gpus[]` (Intel/AMD/NVIDIA vía DRM/`sysfs`), sensores y muestreo temporal |
 | `GET` | `/v1/emulators` | Emuladores detectados vía Flatpak y `PATH` (`?refresh=1`) |
 | `GET` | `/v1/sources` | Estado de proveedores (`steam`, `heroic`, `lutris`, `linux-native`, `roms-emulator`) |
 | `GET` | `/v1/games` | Biblioteca real con filtros (`sourceId`, `platformId`, `installedOnly`, `search`, `refresh=1`) |
 | `GET` | `/v1/games/:id` | Detalle de un juego real |
-| `GET` | `/v1/games/:id/availability` | Verificación en disco + estado de lanzamiento (`available`, `not_installed`, `missing_emulator`, `invalid_path`, `running`) |
+| `GET` | `/v1/games/:id/availability` | Verificación en disco y estado (`available`, `not_installed`, `missing_emulator`, `invalid_path`, `running`) |
 | `POST` | `/v1/games/launch` | Lanzamiento validado exclusivamente contra el catálogo del daemon |
 | `POST` | `/v1/games/rescan` | Reescaneo inmediato de proveedores y emuladores |
 | `GET`/`POST` | `/v1/performance/profile` | Lectura y persistencia del perfil de rendimiento |
 | `GET`/`POST` | `/v1/config` | Consulta y actualización de carpetas escaneadas con reescaneo automático |
 | `GET` | `/v1/diagnostics` | Informe de diagnóstico y últimas entradas de log |
-
-## Limitaciones actuales (0.1)
-
-- **Lutris**: se escanean archivos YAML locales (`games/*.yml` / `*.yaml`); la base SQLite `pga.db` aún no se consulta.
-- **Perfiles TDP / `cpufreq`**: se persisten en `daemon.json`, pero la escritura directa de kernel/hardware requiere un helper privilegiado futuro.
-- **Sensors CPU%/GPU%**: no se simulan; se devuelven como `null` hasta implementar muestreo por ventana temporal / DRM.
-- **Gamescope / Wayland / mandos SDL3 / `rpm-ostree`**: fuera del alcance de esta versión 0.1.

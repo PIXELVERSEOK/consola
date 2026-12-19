@@ -258,3 +258,169 @@ export function bytesToGb(bytes: number): number {
   if (!Number.isFinite(bytes) || bytes <= 0) return 0;
   return Number((bytes / (1024 * 1024 * 1024)).toFixed(2));
 }
+
+const DESKTOP_FIELD_CODES = new Set([
+  '%f',
+  '%F',
+  '%u',
+  '%U',
+  '%d',
+  '%D',
+  '%n',
+  '%N',
+  '%i',
+  '%c',
+  '%k',
+  '%v',
+  '%m',
+]);
+
+export interface ParsedDesktopExec {
+  executable: string;
+  args: string[];
+}
+
+/**
+ * Parses a FreeDesktop `.desktop` Exec= line following the Desktop Entry Specification:
+ * - Handles double-quoted and single-quoted arguments with escapes
+ * - Converts `%%` to literal `%`
+ * - Drops standard field codes (%f, %F, %u, %U, %i, %c, %k, etc.)
+ */
+export function parseDesktopExec(execLine: string): ParsedDesktopExec | null {
+  const input = execLine.trim();
+  if (!input) return null;
+
+  const rawTokens: string[] = [];
+  let i = 0;
+  const len = input.length;
+
+  while (i < len) {
+    while (i < len && (input[i] === ' ' || input[i] === '\t')) i += 1;
+    if (i >= len) break;
+
+    let token = '';
+    let quote: '"' | "'" | null = null;
+    let hadContent = false;
+
+    while (i < len) {
+      const ch = input[i];
+      if (quote === '"') {
+        if (ch === '\\' && i + 1 < len) {
+          const next = input[i + 1];
+          if (next === '"' || next === '`' || next === '$' || next === '\\') {
+            token += next;
+            i += 2;
+            continue;
+          }
+        }
+        if (ch === '"') {
+          quote = null;
+          i += 1;
+          continue;
+        }
+        token += ch;
+        i += 1;
+      } else if (quote === "'") {
+        if (ch === "'") {
+          quote = null;
+          i += 1;
+          continue;
+        }
+        token += ch;
+        i += 1;
+      } else {
+        if (ch === ' ' || ch === '\t') break;
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          hadContent = true;
+          i += 1;
+          continue;
+        }
+        if (ch === '\\' && i + 1 < len) {
+          token += input[i + 1];
+          hadContent = true;
+          i += 2;
+          continue;
+        }
+        token += ch;
+        hadContent = true;
+        i += 1;
+      }
+    }
+
+    if (quote !== null) {
+      // Unterminated quote in malformed .desktop Exec line
+      return null;
+    }
+
+    if (token.length > 0 || hadContent) {
+      rawTokens.push(token);
+    }
+  }
+
+  if (rawTokens.length === 0) return null;
+
+  const [executable, ...rest] = rawTokens;
+  if (!executable || executable.trim().length === 0) return null;
+
+  const args: string[] = [];
+  for (const arg of rest) {
+    if (DESKTOP_FIELD_CODES.has(arg)) continue;
+    // Strip embedded standalone field codes while preserving literal %%
+    const unescaped = arg.replace(/%%/g, '\u0000');
+    const cleaned = unescaped.replace(/%[fFuUdDnNickvm]/g, '').replace(/\u0000/g, '%');
+    if (cleaned.length > 0) {
+      args.push(cleaned);
+    }
+  }
+
+  return { executable: executable.trim(), args };
+}
+
+/**
+ * Resolves a command name or path to a verified executable file on disk.
+ * - Absolute paths are checked directly for existence and execute permission.
+ * - Relative paths containing `/` (or `\\`) are resolved against `cwd` if supplied.
+ * - Bare command names are searched across `pathDirs` (or `process.env.PATH`).
+ */
+export function resolveExecutablePath(
+  command: string,
+  options?: { pathDirs?: string[]; cwd?: string }
+): string | null {
+  const trimmed = command.trim();
+  if (!trimmed) return null;
+
+  const hasSeparator = trimmed.includes('/') || (process.platform === 'win32' && trimmed.includes('\\'));
+  if (path.isAbsolute(trimmed)) {
+    const resolved = path.resolve(trimmed);
+    return isExecutableFileSync(resolved) ? resolved : null;
+  }
+
+  if (hasSeparator) {
+    if (!options?.cwd) return null;
+    const resolved = path.resolve(options.cwd, trimmed);
+    return isExecutableFileSync(resolved) ? resolved : null;
+  }
+
+  const dirs =
+    options?.pathDirs ??
+    (process.env.PATH || '')
+      .split(path.delimiter)
+      .map((d) => d.trim())
+      .filter(Boolean);
+  const extensions = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : [''];
+
+  for (const dir of dirs) {
+    const stat = safeStatSync(dir);
+    if (!stat || !stat.isDirectory()) continue;
+    for (const ext of extensions) {
+      const candidate = path.resolve(dir, `${trimmed}${ext}`);
+      if (isExecutableFileSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  return null;
+}
+
