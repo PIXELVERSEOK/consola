@@ -19,8 +19,7 @@ import {
 export const DEFAULT_LINUX_SERVICE_URL = 'http://127.0.0.1:47610';
 
 /**
- * Planned HTTP contract paths for the future local EVO Linux daemon.
- * None of these endpoints are implemented inside this frontend repository.
+ * HTTP contract paths implemented by the local EVO Linux daemon (`/daemon`).
  */
 export const LINUX_DAEMON_ROUTES = {
   status: '/v1/status',
@@ -32,6 +31,9 @@ export const LINUX_DAEMON_ROUTES = {
   gameSources: '/v1/sources',
   gameAvailability: (gameId: string) => `/v1/games/${encodeURIComponent(gameId)}/availability`,
   launchGame: '/v1/games/launch',
+  rescanGames: '/v1/games/rescan',
+  config: '/v1/config',
+  diagnostics: '/v1/diagnostics',
   performanceProfile: '/v1/performance/profile',
 } as const;
 

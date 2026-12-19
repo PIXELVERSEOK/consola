@@ -469,11 +469,16 @@ export default function App() {
               initialPlatformFilter={libraryPlatformFilter}
               hideUninstalledDemo={state.settings.hideUninstalledDemo}
               showDemoMarkers={state.settings.showDemoMarkers}
+              isLinuxConnected={
+                platform.connection.mode === 'linux' && platform.connection.status === 'CONNECTED'
+              }
+              libraryLoading={platform.libraryLoading}
               language={state.settings.language}
               dict={dict}
               onPlatformFilterChange={setLibraryPlatformFilter}
               onOpenGame={handleOpenGame}
               onToggleFavorite={handleToggleFavorite}
+              onRescanLibrary={() => void platform.rescanLibrary()}
             />
           )}
 
@@ -505,6 +510,7 @@ export default function App() {
               gameSources={platform.gameSources}
               favoriteIds={state.favoriteIds}
               libraryError={platform.libraryError}
+              libraryLoading={platform.libraryLoading}
               language={state.settings.language}
               dict={dict}
               libraryRootPath={state.settings.libraryRootPath}
@@ -513,6 +519,7 @@ export default function App() {
               onToggleFavorite={handleToggleFavorite}
               onConfigurePaths={handleOpenLibraryPaths}
               onCheckConnection={handleOpenSystem}
+              onRescanLibrary={() => void platform.rescanLibrary()}
             />
           )}
 

@@ -1,0 +1,19 @@
+[Unit]
+Description=EVO Console OS Local Linux Daemon (127.0.0.1:47610)
+After=network.target graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/evo-console-os
+ExecStart=/usr/bin/env npx --no-install tsx %h/.local/share/evo-console-os/daemon/index.ts
+Restart=on-failure
+RestartSec=3
+Environment=NODE_ENV=production
+Environment=EVO_DAEMON_CONFIG=%h/.config/evo-console-os/daemon.json
+Environment=EVO_DAEMON_LOG=%h/.local/state/evo-console-os/daemon.log
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

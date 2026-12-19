@@ -309,6 +309,28 @@ export const EMULATORS: EmulatorInfo[] = [
       controllerProfile: 'xbox',
     },
   },
+  {
+    id: 'cemu',
+    name: 'Cemu',
+    plannedVersion: '2.x (objetivo)',
+    status: 'planned_flatpak',
+    supportedPlatforms: ['wiiu'],
+    compatibilityEs: 'Emulador de Wii U con soporte Vulkan nativo en Linux (Flatpak / AppImage).',
+    compatibilityEn: 'Wii U emulator with native Vulkan support on Linux (Flatpak / AppImage).',
+    integrationMethod: 'Flatpak · info.cemu.Cemu',
+    upstreamUrl: 'https://cemu.info',
+    defaultConfig: {
+      videoBackend: 'Vulkan',
+      internalResolution: '1080p',
+      vsync: true,
+      integerScaling: false,
+      shaderPreset: 'None',
+      frameLimit: 60,
+      audioLatencyMs: 36,
+      savesPath: '~/EVO/saves/cemu',
+      controllerProfile: 'auto',
+    },
+  },
 ];
 
 export const EMULATORS_BY_ID: Record<string, EmulatorInfo> = Object.fromEntries(

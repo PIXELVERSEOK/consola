@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FolderOpen, Heart, MonitorPlay, PlugZap, Search, X } from 'lucide-react';
+import { FolderOpen, Heart, MonitorPlay, PlugZap, RefreshCw, Search, X } from 'lucide-react';
 import { GameItem, GameSourceId, Language } from '../types/evo';
 import { GameSourceDescriptor, PlatformConnectionState } from '../types/platform';
 import { Dictionary } from '../data/i18n';
@@ -10,6 +10,7 @@ interface PcGamesViewProps {
   gameSources: GameSourceDescriptor[];
   favoriteIds: string[];
   libraryError: string | null;
+  libraryLoading?: boolean;
   language: Language;
   dict: Dictionary;
   libraryRootPath: string;
@@ -18,6 +19,7 @@ interface PcGamesViewProps {
   onToggleFavorite: (gameId: string) => void;
   onConfigurePaths: () => void;
   onCheckConnection: () => void;
+  onRescanLibrary?: () => void;
 }
 
 type PcSourceId = Extract<GameSourceId, 'steam' | 'heroic' | 'lutris' | 'linux-native'>;
@@ -91,6 +93,7 @@ export function PcGamesView({
   gameSources,
   favoriteIds,
   libraryError,
+  libraryLoading = false,
   language,
   dict,
   libraryRootPath,
@@ -99,6 +102,7 @@ export function PcGamesView({
   onToggleFavorite,
   onConfigurePaths,
   onCheckConnection,
+  onRescanLibrary,
 }: PcGamesViewProps) {
   const [selectedSource, setSelectedSource] = useState<'all' | PcSourceId>('all');
   const [installFilter, setInstallFilter] = useState<'all' | 'installed' | 'uninstalled'>('all');
@@ -172,17 +176,33 @@ export function PcGamesView({
               {dict.pcGames.subtitle}
             </p>
           </div>
-          <span
-            className={`font-mono-tabular text-xs font-semibold ${
-              isLinuxConnected ? 'text-[#0EA5FF]' : 'text-[#F5E100]'
-            }`}
-          >
-            {isLinuxConnected
-              ? `${language === 'es' ? 'DAEMON CONECTADO' : 'DAEMON CONNECTED'} · ${pcGames.length} ${language === 'es' ? 'TÍTULOS' : 'TITLES'}`
-              : language === 'es'
-              ? `NO DETECTADO · ${connection.mode.toUpperCase()}`
-              : `NOT DETECTED · ${connection.mode.toUpperCase()}`}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {isLinuxConnected && onRescanLibrary && (
+              <button
+                type="button"
+                onClick={onRescanLibrary}
+                disabled={libraryLoading}
+                className="flex h-9 items-center gap-2 bg-white/[0.06] px-3.5 text-xs font-semibold text-[#F4F4F6] ring-1 ring-inset ring-white/[0.1] transition-colors hover:bg-white/[0.12] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-[#0EA5FF] ${libraryLoading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{language === 'es' ? 'Actualizar' : 'Rescan'}</span>
+              </button>
+            )}
+            <span
+              className={`font-mono-tabular text-xs font-semibold ${
+                isLinuxConnected ? 'text-[#0EA5FF]' : 'text-[#F5E100]'
+              }`}
+            >
+              {isLinuxConnected
+                ? `${language === 'es' ? 'DAEMON CONECTADO' : 'DAEMON CONNECTED'} · ${pcGames.length} ${language === 'es' ? 'TÍTULOS' : 'TITLES'}`
+                : language === 'es'
+                ? `NO DETECTADO · ${connection.mode.toUpperCase()}`
+                : `NOT DETECTED · ${connection.mode.toUpperCase()}`}
+            </span>
+          </div>
         </header>
 
         {/* Launcher Shelf (Live descriptors from active EvoPlatform) */}

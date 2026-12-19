@@ -146,9 +146,18 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       });
 
       if (!response.ok) {
+        let serverDetail: string | null = null;
+        try {
+          const errBody: unknown = await response.json();
+          if (isRecord(errBody)) {
+            serverDetail = nullableString(errBody.message) ?? nullableString(errBody.error);
+          }
+        } catch {
+          // Non-JSON error body
+        }
         return {
           ok: false,
-          error: `Servicio Linux respondió HTTP ${response.status} en ${path}.`,
+          error: serverDetail || `Servicio Linux respondió HTTP ${response.status} en ${path}.`,
           network: false,
         };
       }
@@ -495,6 +504,26 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       sources,
       error,
     };
+  }
+
+  public async rescanLibrary(): Promise<{ ok: boolean; error: string | null }> {
+    if (this.connection.status !== 'CONNECTED') {
+      return {
+        ok: false,
+        error:
+          this.connection.errorMessage ||
+          'Servicio Linux desconectado: no se puede reescanear la biblioteca.',
+      };
+    }
+    const res = await this.requestJson<unknown>(
+      LINUX_DAEMON_ROUTES.rescanGames,
+      { method: 'POST' },
+      10000
+    );
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    return { ok: true, error: null };
   }
 
   public async getGameById(gameId: string): Promise<GameItem | null> {

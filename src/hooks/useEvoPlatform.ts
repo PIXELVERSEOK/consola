@@ -85,6 +85,23 @@ export function useEvoPlatform(mode: PlatformMode, linuxServiceUrl: string) {
     return library;
   }, []);
 
+  const rescanLibrary = useCallback(async () => {
+    const active = platformRef.current as typeof platformRef.current & {
+      rescanLibrary?: () => Promise<{ ok: boolean; error: string | null }>;
+    };
+    setLibraryLoading(true);
+    if (typeof active.rescanLibrary === 'function') {
+      const scanRes = await active.rescanLibrary();
+      if (!scanRes.ok) {
+        setLibraryError(scanRes.error);
+        setLibraryLoading(false);
+        return scanRes;
+      }
+    }
+    await refreshDetails();
+    return { ok: true, error: null };
+  }, [refreshDetails]);
+
   // Reset local snapshots whenever mode or endpoint changes; never pretend Linux is connected.
   useEffect(() => {
     setConnection(platform.getConnectionState());
@@ -158,6 +175,7 @@ export function useEvoPlatform(mode: PlatformMode, linuxServiceUrl: string) {
     disconnect,
     refreshDetails,
     refreshLibrary,
+    rescanLibrary,
     refreshHardware,
     checkGameAvailability,
     launchGame,

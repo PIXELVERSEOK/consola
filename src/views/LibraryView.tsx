@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Heart, LayoutGrid, Rows3, Search, X } from 'lucide-react';
+import { Heart, LayoutGrid, RefreshCw, Rows3, Search, X } from 'lucide-react';
 import { GameItem, GameVerificationStatus, Language } from '../types/evo';
 import { CONSOLES, CONSOLES_BY_ID } from '../data/consoles';
 import { Dictionary } from '../data/i18n';
@@ -14,11 +14,14 @@ interface LibraryViewProps {
   initialPlatformFilter: string;
   hideUninstalledDemo: boolean;
   showDemoMarkers: boolean;
+  isLinuxConnected?: boolean;
+  libraryLoading?: boolean;
   language: Language;
   dict: Dictionary;
   onPlatformFilterChange: (platformId: string) => void;
   onOpenGame: (game: GameItem) => void;
   onToggleFavorite: (gameId: string) => void;
+  onRescanLibrary?: () => void;
 }
 
 type LibraryTab = 'all' | 'favorites' | 'recent';
@@ -34,11 +37,14 @@ export function LibraryView({
   initialPlatformFilter,
   hideUninstalledDemo,
   showDemoMarkers,
+  isLinuxConnected = false,
+  libraryLoading = false,
   language,
   dict,
   onPlatformFilterChange,
   onOpenGame,
   onToggleFavorite,
+  onRescanLibrary,
 }: LibraryViewProps) {
   const [tab, setTab] = useState<LibraryTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -141,10 +147,26 @@ export function LibraryView({
               </span>
             </p>
           </div>
-          <span className="font-display text-3xl font-bold text-[#F5E100] tabular-nums">
-            {filteredGames.length}
-            <span className="text-xl text-[#8C93A3]"> / {games.length}</span>
-          </span>
+          <div className="flex items-center gap-4">
+            {isLinuxConnected && onRescanLibrary && (
+              <button
+                type="button"
+                onClick={onRescanLibrary}
+                disabled={libraryLoading}
+                className="flex h-9 items-center gap-2 bg-white/[0.06] px-3.5 text-xs font-semibold text-[#F4F4F6] ring-1 ring-inset ring-white/[0.1] transition-colors hover:bg-white/[0.12] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-[#0EA5FF] ${libraryLoading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{language === 'es' ? 'Actualizar' : 'Rescan'}</span>
+              </button>
+            )}
+            <span className="font-display text-3xl font-bold text-[#F5E100] tabular-nums">
+              {filteredGames.length}
+              <span className="text-xl text-[#8C93A3]"> / {games.length}</span>
+            </span>
+          </div>
         </div>
 
         {/* Sleek console filter bar */}
