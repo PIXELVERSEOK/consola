@@ -71,26 +71,55 @@ export function GameDetailModal({
   const bannerMedia = resolveGameMedia(game, 'banner');
   const verificationStatus = getGameVerificationStatus(game);
   const verificationLabel = dict.verification[verificationStatus];
-  const emulator = platform?.emulatorId ? EMULATORS_BY_ID[platform.emulatorId] : null;
+  const emulatorId = game.emulatorId ?? platform?.emulatorId ?? null;
+  const emulator = emulatorId ? EMULATORS_BY_ID[emulatorId] : null;
   const runtimeEmu = emulator
     ? emulatorStatuses.find((e) => e.emulatorId === emulator.id)
     : undefined;
   const hours = (playTimeMinutes / 60).toFixed(1);
 
-  const installStateLabel = runtimeEmu?.installed
-    ? language === 'es'
-      ? 'Emulador instalado'
-      : 'Emulator installed'
-    : connection.mode === 'demo'
-    ? language === 'es'
-      ? 'Demo · No verificado en disco'
-      : 'Demo · Unverified on disk'
-    : language === 'es'
-    ? 'No instalado'
-    : 'Not installed';
+  const installStateLabel =
+    game.recordType === 'DEMO' || game.installState === 'demo_only'
+      ? language === 'es'
+        ? 'Solo DEMO · No instalado'
+        : 'DEMO only · Not installed'
+      : game.installState === 'installed'
+      ? language === 'es'
+        ? 'Instalado (verificado)'
+        : 'Installed (verified)'
+      : game.installState === 'not_installed'
+      ? language === 'es'
+        ? 'No instalado'
+        : 'Not installed'
+      : runtimeEmu?.installed
+      ? language === 'es'
+        ? 'Emulador instalado'
+        : 'Emulator installed'
+      : language === 'es'
+      ? 'Estado desconocido'
+      : 'Unknown state';
+
+  const availabilityLabel =
+    game.availabilityState === 'available'
+      ? language === 'es'
+        ? 'Disponible'
+        : 'Available'
+      : game.availabilityState === 'demo_virtual'
+      ? language === 'es'
+        ? 'Virtual (DEMO)'
+        : 'Virtual (DEMO)'
+      : game.availabilityState === 'missing_files'
+      ? language === 'es'
+        ? 'Archivos faltantes'
+        : 'Missing files'
+      : language === 'es'
+      ? 'Sin conexión'
+      : 'Offline';
 
   const compatibilityLabel =
-    platform?.readiness === 'experimental_future'
+    game.sourceId !== 'roms-emulator' && game.sourceId !== 'demo-catalog'
+      ? game.originLabel || game.sourceId
+      : platform?.readiness === 'experimental_future'
       ? language === 'es'
         ? 'Experimental'
         : 'Experimental'
@@ -265,7 +294,7 @@ export function GameDetailModal({
                       : 'Launch confirmed by Linux daemon'}
                   </p>
                   <p className="font-mono-tabular mt-1 text-[#D1D5DB]">
-                    {launchResult.emulatorId}
+                    {launchResult.emulatorId ?? launchResult.sourceId}
                     {launchResult.pid !== null ? ` · PID ${launchResult.pid}` : ''}
                   </p>
                 </div>
@@ -320,16 +349,16 @@ export function GameDetailModal({
                 <dt className="text-[#9CA3AF]">
                   <span className="inline-flex items-center gap-1">
                     <Cpu className="h-3.5 w-3.5 text-[#0EA5FF]" aria-hidden="true" />
-                    {language === 'es' ? 'Emulador' : 'Emulator'}
+                    {language === 'es' ? 'Origen / Emulador' : 'Source / Emulator'}
                   </span>
                 </dt>
                 <dd className="mt-2 text-xs font-semibold text-[#0EA5FF]">
-                  {emulator ? emulator.name : '—'}
+                  {emulator ? emulator.name : game.originLabel || game.sourceId}
                 </dd>
               </div>
               <div>
                 <dt className="text-[#9CA3AF]">
-                  {language === 'es' ? 'Estado' : 'Install state'}
+                  {language === 'es' ? 'Instalación' : 'Install state'}
                 </dt>
                 <dd className="mt-2 text-xs font-medium text-[#E5E7EB]">
                   {installStateLabel}
@@ -337,10 +366,10 @@ export function GameDetailModal({
               </div>
               <div>
                 <dt className="text-[#9CA3AF]">
-                  {language === 'es' ? 'Compatibilidad' : 'Compatibility'}
+                  {language === 'es' ? 'Disponibilidad' : 'Availability'}
                 </dt>
                 <dd className="mt-2 text-xs font-medium text-[#F5E100]">
-                  {compatibilityLabel}
+                  {availabilityLabel} · {compatibilityLabel}
                 </dd>
               </div>
             </dl>

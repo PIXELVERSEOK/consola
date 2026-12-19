@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PerformanceProfileState } from '../types/evo';
+import { GameItem, PerformanceProfileState } from '../types/evo';
 import {
   EmulatorRuntimeStatus,
+  GameAvailabilityResult,
   GameLaunchRequest,
   GameLaunchResult,
+  GameLibraryQuery,
+  GameSourceDescriptor,
   HardwareDetectionResult,
   PerformanceProfileResult,
   PlatformCapabilities,
@@ -17,6 +20,8 @@ const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   hardwareSensors: false,
   powerProfiles: false,
   emulatorDetection: false,
+  dynamicLibrary: false,
+  sourceDiscovery: false,
   gameAvailabilityCheck: false,
   nativeGameLaunch: false,
   saveManagement: false,
@@ -44,23 +49,48 @@ export function useEvoPlatform(mode: PlatformMode, linuxServiceUrl: string) {
     unavailableReason: 'Sensores de sistema no disponibles sin conexión al daemon Linux.',
   }));
   const [emulatorStatuses, setEmulatorStatuses] = useState<EmulatorRuntimeStatus[]>([]);
+  const [games, setGames] = useState<GameItem[]>([]);
+  const [gameSources, setGameSources] = useState<GameSourceDescriptor[]>([]);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [libraryLoading, setLibraryLoading] = useState<boolean>(true);
 
-  const refreshDetails = useCallback(async () => {
+  const refreshDetails = useCallback(async (query?: GameLibraryQuery) => {
     const active = platformRef.current;
-    const [caps, hw, emus] = await Promise.all([
+    setLibraryLoading(true);
+    const [caps, hw, emus, library] = await Promise.all([
       active.getCapabilities(),
       active.detectHardware(),
       active.getInstalledEmulators(),
+      active.getGameLibrary(query),
     ]);
     if (platformRef.current !== active) return;
     setCapabilities(caps);
     setHardware(hw);
     setEmulatorStatuses(emus);
+    setGames(library.games);
+    setGameSources(library.sources);
+    setLibraryError(library.error);
+    setLibraryLoading(false);
+  }, []);
+
+  const refreshLibrary = useCallback(async (query?: GameLibraryQuery) => {
+    const active = platformRef.current;
+    setLibraryLoading(true);
+    const library = await active.getGameLibrary(query);
+    if (platformRef.current !== active) return library;
+    setGames(library.games);
+    setGameSources(library.sources);
+    setLibraryError(library.error);
+    setLibraryLoading(false);
+    return library;
   }, []);
 
   // Reset local snapshots whenever mode or endpoint changes; never pretend Linux is connected.
   useEffect(() => {
     setConnection(platform.getConnectionState());
+    setGames([]);
+    setGameSources([]);
+    setLibraryError(null);
     void refreshDetails();
   }, [platform, refreshDetails]);
 
@@ -95,6 +125,13 @@ export function useEvoPlatform(mode: PlatformMode, linuxServiceUrl: string) {
     return hw;
   }, []);
 
+  const checkGameAvailability = useCallback(
+    async (gameId: string): Promise<GameAvailabilityResult> => {
+      return platformRef.current.checkGameAvailability(gameId);
+    },
+    []
+  );
+
   const launchGame = useCallback(async (request: GameLaunchRequest): Promise<GameLaunchResult> => {
     return platformRef.current.launchGame(request);
   }, []);
@@ -113,10 +150,16 @@ export function useEvoPlatform(mode: PlatformMode, linuxServiceUrl: string) {
     capabilities,
     hardware,
     emulatorStatuses,
+    games,
+    gameSources,
+    libraryError,
+    libraryLoading,
     connect,
     disconnect,
     refreshDetails,
+    refreshLibrary,
     refreshHardware,
+    checkGameAvailability,
     launchGame,
     applyPerformanceProfile,
   };

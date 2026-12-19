@@ -51,10 +51,36 @@ export type CoverArtVariant =
 
 export type GameVerificationStatus = 'REAL' | 'DEMO' | 'UNVERIFIED';
 
+export type GameRecordType = 'DEMO' | 'REAL';
+
+export type GameSourceId =
+  | 'demo-catalog'
+  | 'steam'
+  | 'heroic'
+  | 'lutris'
+  | 'linux-native'
+  | 'roms-emulator';
+
+export type GameInstallState =
+  | 'installed'
+  | 'not_installed'
+  | 'unknown'
+  | 'demo_only';
+
+export type GameAvailabilityState =
+  | 'available'
+  | 'missing_files'
+  | 'unavailable_offline'
+  | 'demo_virtual';
+
 export interface GameItem {
   id: string;
   title: string;
   platformId: string;
+  recordType: GameRecordType;
+  installState: GameInstallState;
+  availabilityState: GameAvailabilityState;
+  sourceId: GameSourceId;
   year: number;
   genre: string;
   developer: string;
@@ -71,6 +97,11 @@ export interface GameItem {
   plannedCommand: string;
   region: string;
   ratingLabel: string;
+  /** Optional real-host fields supplied by the Linux daemon or source providers. */
+  externalId?: string | null;
+  executablePath?: string | null;
+  emulatorId?: string | null;
+  originLabel?: string;
 }
 
 export type EmulatorInstallStatus = 'not_installed' | 'planned_flatpak' | 'experimental';

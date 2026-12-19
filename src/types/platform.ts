@@ -1,5 +1,10 @@
 import {
   BrowserHardwareProbe,
+  GameAvailabilityState,
+  GameInstallState,
+  GameItem,
+  GameRecordType,
+  GameSourceId,
   PerformanceProfileId,
   PerformanceProfileState,
 } from './evo';
@@ -12,6 +17,8 @@ export interface PlatformCapabilities {
   hardwareSensors: boolean;
   powerProfiles: boolean;
   emulatorDetection: boolean;
+  dynamicLibrary: boolean;
+  sourceDiscovery: boolean;
   gameAvailabilityCheck: boolean;
   nativeGameLaunch: boolean;
   saveManagement: boolean;
@@ -28,11 +35,65 @@ export interface PlatformConnectionState {
   osBase: string | null;
 }
 
+export type GameSourceStatus =
+  | 'available'
+  | 'unavailable'
+  | 'not_detected'
+  | 'demo'
+  | 'error';
+
+export type GameSourceKind =
+  | 'demo'
+  | 'pc_launcher'
+  | 'native'
+  | 'emulator_roms';
+
+export interface GameSourceDescriptor {
+  id: GameSourceId;
+  label: string;
+  kind: GameSourceKind;
+  status: GameSourceStatus;
+  gameCount: number;
+  installedCount: number;
+  supportsInstallCheck: boolean;
+  supportsLaunch: boolean;
+  reason: string;
+}
+
+export interface GameLibraryQuery {
+  sourceId?: GameSourceId;
+  recordType?: GameRecordType;
+  platformId?: string;
+  installedOnly?: boolean;
+  search?: string;
+}
+
+export interface GameLibraryResult {
+  mode: PlatformMode;
+  origin: 'demo-catalog' | 'linux-daemon';
+  syncedAtIso: string;
+  games: GameItem[];
+  sources: GameSourceDescriptor[];
+  error: string | null;
+}
+
+/**
+ * Extension point allowing new game sources (Steam, Heroic, Lutris, native Linux,
+ * ROM scanners, or future launchers) to plug into an EvoPlatform without modifying core UI.
+ */
+export interface GameSourceProvider {
+  readonly id: GameSourceId;
+  getDescriptor(): Promise<GameSourceDescriptor>;
+  listGames(query?: GameLibraryQuery): Promise<GameItem[]>;
+}
+
 export interface SystemStatusResult {
   mode: PlatformMode;
   connection: PlatformConnectionState;
   capabilities: PlatformCapabilities;
   installedEmulatorCount: number | null;
+  libraryCount: number;
+  sourceCount: number;
   notes: string;
 }
 
@@ -65,6 +126,10 @@ export interface EmulatorRuntimeStatus {
 export interface GameAvailabilityResult {
   gameId: string;
   existsInCatalog: boolean;
+  recordType: GameRecordType | null;
+  sourceId: GameSourceId | null;
+  installState: GameInstallState;
+  availabilityState: GameAvailabilityState;
   available: boolean;
   resolvedPath: string | null;
   emulatorId: string | null;
@@ -73,6 +138,7 @@ export interface GameAvailabilityResult {
 
 export type LaunchErrorCode =
   | 'GAME_NOT_FOUND'
+  | 'DEMO_RECORD_NOT_LAUNCHABLE'
   | 'LINUX_MODE_REQUIRED'
   | 'DAEMON_DISCONNECTED'
   | 'GAME_UNAVAILABLE'
@@ -94,7 +160,8 @@ export type GameLaunchResult =
       launched: true;
       mode: 'linux';
       gameId: string;
-      emulatorId: string;
+      sourceId: GameSourceId;
+      emulatorId: string | null;
       command: string;
       pid: number | null;
       startedAtIso: string;
@@ -119,8 +186,10 @@ export interface PerformanceProfileResult {
 }
 
 /**
- * Central platform contract decoupling EVO Launcher UI from runtime backends.
- * Implementations: DemoPlatformAdapter (browser demo) and LinuxPlatformAdapter (future local HTTP daemon).
+ * Central platform contract decoupling EVO Launcher UI from runtime backends and game sources.
+ * Implementations:
+ * - DemoPlatformAdapter (browser demo catalog)
+ * - LinuxPlatformAdapter (local HTTP daemon via linuxBridge)
  */
 export interface EvoPlatform {
   readonly mode: PlatformMode;
@@ -131,6 +200,10 @@ export interface EvoPlatform {
   getSystemStatus(): Promise<SystemStatusResult>;
   detectHardware(): Promise<HardwareDetectionResult>;
   getInstalledEmulators(): Promise<EmulatorRuntimeStatus[]>;
+  getGameLibrary(query?: GameLibraryQuery): Promise<GameLibraryResult>;
+  getGameSources(): Promise<GameSourceDescriptor[]>;
+  getGameById(gameId: string): Promise<GameItem | null>;
+  registerGameSourceProvider(provider: GameSourceProvider): void;
   checkGameAvailability(gameId: string): Promise<GameAvailabilityResult>;
   launchGame(request: GameLaunchRequest): Promise<GameLaunchResult>;
   getPerformanceProfile(): Promise<PerformanceProfileState>;

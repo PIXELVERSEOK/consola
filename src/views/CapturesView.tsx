@@ -63,13 +63,16 @@ export function CapturesView({
   }, [games, gamesById, recentIds, gameFilter, sortBy, lastPlayedMap]);
 
   const [selectedSaveGameId, setSelectedSaveGameId] = useState<string>(
-    orderedGames[0]?.id || games[0].id
+    orderedGames[0]?.id || games[0]?.id || ''
   );
-  const previewGame = gamesById[selectedSaveGameId] || orderedGames[0] || games[0];
-  const previewIso = lastPlayedMap[previewGame.id] ?? previewGame.lastPlayedIso;
-  const previewHours = (
-    (playTimes[previewGame.id] ?? previewGame.playTimeMinutes) / 60
-  ).toFixed(1);
+  const previewGame: GameItem | undefined =
+    gamesById[selectedSaveGameId] || orderedGames[0] || games[0];
+  const previewIso = previewGame
+    ? (lastPlayedMap[previewGame.id] ?? previewGame.lastPlayedIso)
+    : null;
+  const previewHours = previewGame
+    ? ((playTimes[previewGame.id] ?? previewGame.playTimeMinutes) / 60).toFixed(1)
+    : '0.0';
 
   return (
     <div className="evo-view-enter evo-ambient-top">
@@ -193,6 +196,16 @@ export function CapturesView({
                 </p>
               </div>
             </div>
+          </section>
+        ) : !previewGame ? (
+          <section className="flex flex-col items-center justify-center bg-[#0C0E13] px-6 py-16 text-center">
+            <HardDrive className="h-11 w-11 text-[#8C93A3]" aria-hidden="true" />
+            <h2 className="font-display mt-4 text-4xl font-bold text-[#F4F4F6]">
+              {language === 'es' ? 'Sin registros de partidas' : 'No save records'}
+            </h2>
+            <p className="mt-2 max-w-lg text-sm text-[#9CA3AF]">
+              {dict.captures.honestyBanner}
+            </p>
           </section>
         ) : (
           /* Save Data Library + Interactive Preview Inspector */

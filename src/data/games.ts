@@ -1,21 +1,27 @@
 import { GameItem } from '../types/evo';
+import { GameLibraryQuery } from '../types/platform';
 
 /**
  * DEMO CATALOG NOTICE:
- * All 12 entries below are explicitly classified as `DEMO` sample titles created
- * solely to demonstrate EVO Launcher 0.1.0 navigation, filtering, typographic
- * sleeves, and local persistence.
+ * All 12 entries below are explicitly classified as:
+ * - `recordType: 'DEMO'`
+ * - `installState: 'demo_only'` (never presented as real host installations)
+ * - `availabilityState: 'demo_virtual'`
+ * - `sourceId: 'demo-catalog'`
+ * - `verificationStatus: 'DEMO'`
  *
- * - 0 entries are REAL commercial games.
- * - 0 entries have verified official cover artwork bundled.
- * - Media URLs are intentionally decoupled from metadata (see `src/services/mediaResolver.ts`).
- * - No copyrighted ROMs, BIOS files, or executable binaries are included.
+ * Used strictly by `DemoPlatformAdapter` and tests.
+ * `LinuxPlatformAdapter` does NOT import or depend on this catalog.
  */
 export const DEMO_GAMES: GameItem[] = [
   {
     id: 'apex-protocol',
     title: 'Apex Protocol',
     platformId: 'ps2',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2026,
     genre: 'Racing',
     developer: 'EVO Sample Studio',
@@ -32,13 +38,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 312,
     lastPlayedIso: '2026-12-18T21:10:00Z',
     plannedCommand: 'flatpak run net.pcsx2.PCSX2 -fullscreen -nogui "/roms/ps2/ApexProtocol.chd"',
+    emulatorId: 'pcsx2',
     region: 'GLOBAL',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'chrono-drift',
     title: 'Chrono Drift',
     platformId: 'ps3',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2024,
     genre: 'Action RPG',
     developer: 'EVO Sample Studio',
@@ -55,13 +67,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 740,
     lastPlayedIso: '2026-12-17T23:45:00Z',
     plannedCommand: 'flatpak run net.rpcs3.RPCS3 --no-gui "/roms/ps3/ChronoDrift/USRDIR/EBOOT.BIN"',
+    emulatorId: 'rpcs3',
     region: 'GLOBAL',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'shadow-circuit',
     title: 'Shadow Circuit',
     platformId: 'ps1',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2023,
     genre: 'Stealth',
     developer: 'EVO Sample Studio',
@@ -78,13 +96,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 195,
     lastPlayedIso: '2026-12-16T19:20:00Z',
     plannedCommand: 'flatpak run org.duckstation.DuckStation -fullscreen "/roms/ps1/ShadowCircuit.chd"',
+    emulatorId: 'duckstation',
     region: 'EUR',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'starfall-odyssey',
     title: 'Starfall Odyssey',
     platformId: 'gamecube',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2025,
     genre: 'Sci-Fi',
     developer: 'EVO Sample Studio',
@@ -101,13 +125,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 465,
     lastPlayedIso: '2026-12-15T20:05:00Z',
     plannedCommand: 'flatpak run org.DolphinEmu.dolphin-emu -b -e "/roms/gamecube/StarfallOdyssey.rvz"',
+    emulatorId: 'dolphin',
     region: 'USA',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'iron-colossus',
     title: 'Iron Colossus',
     platformId: 'psp',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2022,
     genre: 'Adventure',
     developer: 'EVO Sample Studio',
@@ -124,13 +154,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 128,
     lastPlayedIso: '2026-12-14T17:30:00Z',
     plannedCommand: 'flatpak run org.ppsspp.PPSSPP "/roms/psp/IronColossus.iso" --fullscreen',
+    emulatorId: 'ppsspp',
     region: 'GLOBAL',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'veloce-rally',
     title: 'Veloce Rally 84',
     platformId: 'dreamcast',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2025,
     genre: 'Rally',
     developer: 'EVO Sample Studio',
@@ -147,13 +183,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 88,
     lastPlayedIso: '2026-12-12T22:15:00Z',
     plannedCommand: 'flatpak run org.flycast.Flycast "/roms/dreamcast/VeloceRally84.chd"',
+    emulatorId: 'flycast',
     region: 'EUR',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'vector-zero',
     title: 'Vector Zero',
     platformId: 'atari',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 1983,
     genre: 'Arcade',
     developer: 'EVO Archive Demo',
@@ -170,13 +212,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 42,
     lastPlayedIso: null,
     plannedCommand: 'retroarch -L stella_libretro.so "/roms/atari/VectorZero.a26"',
+    emulatorId: 'retroarch',
     region: 'USA',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'solaris-16',
     title: 'Solaris 16',
     platformId: 'snes',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 1994,
     genre: 'Platformer',
     developer: 'EVO Archive Demo',
@@ -193,13 +241,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 215,
     lastPlayedIso: null,
     plannedCommand: 'retroarch -L snes9x_libretro.so "/roms/snes/Solaris16.sfc"',
+    emulatorId: 'retroarch',
     region: 'JPN',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'kuro-sector',
     title: 'Kuro Sector',
     platformId: 'genesis',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 1992,
     genre: 'Shmup',
     developer: 'EVO Archive Demo',
@@ -216,13 +270,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 0,
     lastPlayedIso: null,
     plannedCommand: 'retroarch -L genesis_plus_gx_libretro.so "/roms/genesis/KuroSector.md"',
+    emulatorId: 'retroarch',
     region: 'EUR',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'n64-skyline',
     title: 'Skyline Run 64',
     platformId: 'n64',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 1998,
     genre: 'Racing',
     developer: 'EVO Archive Demo',
@@ -239,13 +299,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 64,
     lastPlayedIso: null,
     plannedCommand: 'retroarch -L mupen64plus_next_libretro.so "/roms/n64/SkylineRun64.z64"',
+    emulatorId: 'retroarch',
     region: 'USA',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'cobalt-blade',
     title: 'Cobalt Blade',
     platformId: 'gba',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2003,
     genre: 'Tactics',
     developer: 'EVO Archive Demo',
@@ -262,13 +328,19 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 0,
     lastPlayedIso: null,
     plannedCommand: 'retroarch -L mgba_libretro.so "/roms/gba/CobaltBlade.gba"',
+    emulatorId: 'retroarch',
     region: 'GLOBAL',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
   {
     id: 'meridian-x',
     title: 'Meridian X',
     platformId: 'xbox',
+    recordType: 'DEMO',
+    installState: 'demo_only',
+    availabilityState: 'demo_virtual',
+    sourceId: 'demo-catalog',
     year: 2004,
     genre: 'Action',
     developer: 'EVO Archive Demo',
@@ -285,10 +357,31 @@ export const DEMO_GAMES: GameItem[] = [
     playTimeMinutes: 0,
     lastPlayedIso: null,
     plannedCommand: 'flatpak run app.xemu.xemu -full-screen -dvd_path "/roms/xbox/MeridianX.iso"',
+    emulatorId: 'xemu',
     region: 'USA',
     ratingLabel: 'DEMO',
+    originLabel: 'Catálogo DEMO',
   },
 ];
+
+export function filterGameLibrary(
+  games: GameItem[],
+  query?: GameLibraryQuery
+): GameItem[] {
+  if (!query) return [...games];
+  const search = query.search?.trim().toLowerCase() ?? '';
+  return games.filter((game) => {
+    if (query.sourceId && game.sourceId !== query.sourceId) return false;
+    if (query.recordType && game.recordType !== query.recordType) return false;
+    if (query.platformId && game.platformId !== query.platformId) return false;
+    if (query.installedOnly && game.installState !== 'installed') return false;
+    if (search) {
+      const hay = `${game.title} ${game.platformId} ${game.genre} ${game.developer}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+}
 
 export const INITIAL_FAVORITE_IDS = ['apex-protocol', 'chrono-drift', 'starfall-odyssey'];
 export const INITIAL_RECENT_IDS = ['apex-protocol', 'chrono-drift', 'shadow-circuit', 'starfall-odyssey', 'iron-colossus', 'veloce-rally'];

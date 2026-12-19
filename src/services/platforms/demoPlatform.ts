@@ -1,26 +1,36 @@
 import { CONSOLES_BY_ID } from '../../data/consoles';
 import { EMULATORS } from '../../data/emulators';
-import { DEMO_GAMES } from '../../data/games';
-import { PerformanceProfileState } from '../../types/evo';
+import { DEMO_GAMES, filterGameLibrary } from '../../data/games';
+import { GameItem, PerformanceProfileState } from '../../types/evo';
 import {
   EmulatorRuntimeStatus,
   EvoPlatform,
   GameAvailabilityResult,
   GameLaunchRequest,
   GameLaunchResult,
+  GameLibraryQuery,
+  GameLibraryResult,
+  GameSourceDescriptor,
+  GameSourceProvider,
   HardwareDetectionResult,
   PerformanceProfileResult,
   PlatformCapabilities,
   PlatformConnectionState,
   SystemStatusResult,
 } from '../../types/platform';
-import { emptyLinuxSensors, probeBrowserHardware } from '../linuxBridge';
+import {
+  createDisconnectedLinuxSources,
+  emptyLinuxSensors,
+  probeBrowserHardware,
+} from '../linuxBridge';
 import { loadUserPreferences, saveUserPreferences, StorageLike } from '../storage';
 
 const DEMO_CAPABILITIES: PlatformCapabilities = {
   hardwareSensors: false,
   powerProfiles: false,
   emulatorDetection: false,
+  dynamicLibrary: true,
+  sourceDiscovery: true,
   gameAvailabilityCheck: false,
   nativeGameLaunch: false,
   saveManagement: false,
@@ -29,12 +39,14 @@ const DEMO_CAPABILITIES: PlatformCapabilities = {
 
 /**
  * Functional browser-only DEMO adapter.
- * Honestly reports DISCONNECTED from any Linux daemon, exposes only genuine browser
- * hardware fields, and NEVER claims a game launch succeeded without Linux.
+ * Implements the full EvoPlatform contract using `DEMO_GAMES` strictly marked as
+ * `recordType: 'DEMO'`, `installState: 'demo_only'`, and `availabilityState: 'demo_virtual'`.
+ * Never presents demo entries as real host installations or simulates a successful launch.
  */
 export class DemoPlatformAdapter implements EvoPlatform {
   public readonly mode = 'demo' as const;
   private storage?: StorageLike | null;
+  private readonly extraProviders = new Map<string, GameSourceProvider>();
   private connection: PlatformConnectionState = {
     status: 'DISCONNECTED',
     mode: 'demo',
@@ -47,6 +59,10 @@ export class DemoPlatformAdapter implements EvoPlatform {
 
   constructor(storage?: StorageLike | null) {
     this.storage = storage;
+  }
+
+  public registerGameSourceProvider(provider: GameSourceProvider): void {
+    this.extraProviders.set(provider.id, provider);
   }
 
   public getConnectionState(): PlatformConnectionState {
@@ -83,11 +99,14 @@ export class DemoPlatformAdapter implements EvoPlatform {
   }
 
   public async getSystemStatus(): Promise<SystemStatusResult> {
+    const library = await this.getGameLibrary();
     return {
       mode: 'demo',
       connection: this.getConnectionState(),
       capabilities: { ...DEMO_CAPABILITIES },
       installedEmulatorCount: 0,
+      libraryCount: library.games.length,
+      sourceCount: library.sources.length,
       notes: 'Entorno web de demostración. Ningún emulador ni servicio Linux está conectado.',
     };
   }
@@ -113,12 +132,80 @@ export class DemoPlatformAdapter implements EvoPlatform {
     }));
   }
 
+  public async getGameSources(): Promise<GameSourceDescriptor[]> {
+    const demoDescriptor: GameSourceDescriptor = {
+      id: 'demo-catalog',
+      label: 'Catálogo DEMO',
+      kind: 'demo',
+      status: 'demo',
+      gameCount: DEMO_GAMES.length,
+      installedCount: 0,
+      supportsInstallCheck: false,
+      supportsLaunch: false,
+      reason: 'Datos de ejemplo para probar la interfaz. No representa instalaciones reales.',
+    };
+
+    const linuxPlaceholderSources = createDisconnectedLinuxSources(
+      'Modo DEMO: cambia a modo LINUX con daemon activo para detectar esta fuente.',
+      'not_detected'
+    );
+
+    const byId = new Map<string, GameSourceDescriptor>();
+    byId.set(demoDescriptor.id, demoDescriptor);
+    for (const src of linuxPlaceholderSources) byId.set(src.id, src);
+
+    for (const provider of this.extraProviders.values()) {
+      byId.set(provider.id, await provider.getDescriptor());
+    }
+
+    return Array.from(byId.values());
+  }
+
+  private async collectAllGames(): Promise<GameItem[]> {
+    const combined: GameItem[] = [...DEMO_GAMES];
+    const seen = new Set(combined.map((g) => g.id));
+    for (const provider of this.extraProviders.values()) {
+      const provided = await provider.listGames();
+      for (const item of provided) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          combined.push(item);
+        }
+      }
+    }
+    return combined;
+  }
+
+  public async getGameLibrary(query?: GameLibraryQuery): Promise<GameLibraryResult> {
+    const [allGames, sources] = await Promise.all([
+      this.collectAllGames(),
+      this.getGameSources(),
+    ]);
+    return {
+      mode: 'demo',
+      origin: 'demo-catalog',
+      syncedAtIso: new Date().toISOString(),
+      games: filterGameLibrary(allGames, query),
+      sources,
+      error: null,
+    };
+  }
+
+  public async getGameById(gameId: string): Promise<GameItem | null> {
+    const allGames = await this.collectAllGames();
+    return allGames.find((g) => g.id === gameId) ?? null;
+  }
+
   public async checkGameAvailability(gameId: string): Promise<GameAvailabilityResult> {
-    const game = DEMO_GAMES.find((g) => g.id === gameId);
+    const game = await this.getGameById(gameId);
     if (!game) {
       return {
         gameId,
         existsInCatalog: false,
+        recordType: null,
+        sourceId: null,
+        installState: 'unknown',
+        availabilityState: 'missing_files',
         available: false,
         resolvedPath: null,
         emulatorId: null,
@@ -129,15 +216,22 @@ export class DemoPlatformAdapter implements EvoPlatform {
     return {
       gameId: game.id,
       existsInCatalog: true,
+      recordType: game.recordType,
+      sourceId: game.sourceId,
+      installState: game.installState,
+      availabilityState: game.availabilityState,
       available: false,
       resolvedPath: null,
-      emulatorId: platform?.emulatorId ?? null,
-      reason: 'Modo DEMO: no hay acceso a archivos ROM/ISO reales en el sistema.',
+      emulatorId: game.emulatorId ?? platform?.emulatorId ?? null,
+      reason:
+        game.recordType === 'DEMO'
+          ? 'Modo DEMO: entrada virtual de demostración; no existe archivo instalado en disco.'
+          : 'Modo DEMO: no hay acceso al sistema de archivos Linux para comprobar esta entrada.',
     };
   }
 
   public async launchGame(request: GameLaunchRequest): Promise<GameLaunchResult> {
-    const game = DEMO_GAMES.find((g) => g.id === request.gameId);
+    const game = await this.getGameById(request.gameId);
     if (!game) {
       return {
         ok: false,
@@ -151,7 +245,7 @@ export class DemoPlatformAdapter implements EvoPlatform {
     }
 
     const platform = CONSOLES_BY_ID[game.platformId];
-    if (!platform?.emulatorId) {
+    if (game.sourceId === 'roms-emulator' && !platform?.emulatorId && !game.emulatorId) {
       return {
         ok: false,
         launched: false,
@@ -177,8 +271,10 @@ export class DemoPlatformAdapter implements EvoPlatform {
       missingRequirements: [
         'Cambiar a modo LINUX en Configuración → Sistema',
         'Servicio local EVO Linux activo y conectado',
-        `Emulador ${platform.emulatorId} instalado en el sistema`,
-        `Archivo de juego disponible para ${game.title}`,
+        game.emulatorId || platform?.emulatorId
+          ? `Emulador ${game.emulatorId || platform?.emulatorId} instalado en el sistema`
+          : 'Lanzador o ejecutable nativo verificado en Linux',
+        `Archivo real disponible para ${game.title}`,
       ],
     };
   }

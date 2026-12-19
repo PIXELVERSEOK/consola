@@ -1,5 +1,17 @@
-import { BrowserHardwareProbe } from '../types/evo';
-import { LinuxTelemetrySensors } from '../types/platform';
+import {
+  BrowserHardwareProbe,
+  GameAvailabilityState,
+  GameInstallState,
+  GameItem,
+  GameSourceId,
+  GameVerificationStatus,
+} from '../types/evo';
+import {
+  GameSourceDescriptor,
+  GameSourceKind,
+  GameSourceStatus,
+  LinuxTelemetrySensors,
+} from '../types/platform';
 
 /**
  * Default loopback endpoint for the future local EVO Linux HTTP daemon (not implemented in this web app).
@@ -15,10 +27,57 @@ export const LINUX_DAEMON_ROUTES = {
   capabilities: '/v1/capabilities',
   hardware: '/v1/hardware',
   emulators: '/v1/emulators',
+  games: '/v1/games',
+  gameById: (gameId: string) => `/v1/games/${encodeURIComponent(gameId)}`,
+  gameSources: '/v1/sources',
   gameAvailability: (gameId: string) => `/v1/games/${encodeURIComponent(gameId)}/availability`,
   launchGame: '/v1/games/launch',
   performanceProfile: '/v1/performance/profile',
 } as const;
+
+export const LINUX_GAME_SOURCE_SPECS: ReadonlyArray<{
+  id: Exclude<GameSourceId, 'demo-catalog'>;
+  label: string;
+  kind: Exclude<GameSourceKind, 'demo'>;
+  supportsInstallCheck: boolean;
+  supportsLaunch: boolean;
+}> = [
+  {
+    id: 'steam',
+    label: 'Steam',
+    kind: 'pc_launcher',
+    supportsInstallCheck: true,
+    supportsLaunch: true,
+  },
+  {
+    id: 'heroic',
+    label: 'Heroic Games Launcher',
+    kind: 'pc_launcher',
+    supportsInstallCheck: true,
+    supportsLaunch: true,
+  },
+  {
+    id: 'lutris',
+    label: 'Lutris',
+    kind: 'pc_launcher',
+    supportsInstallCheck: true,
+    supportsLaunch: true,
+  },
+  {
+    id: 'linux-native',
+    label: 'Juegos nativos Linux',
+    kind: 'native',
+    supportsInstallCheck: true,
+    supportsLaunch: true,
+  },
+  {
+    id: 'roms-emulator',
+    label: 'ROMs y emuladores',
+    kind: 'emulator_roms',
+    supportsInstallCheck: true,
+    supportsLaunch: true,
+  },
+];
 
 export interface EvoLinuxServiceSpec {
   id: string;
@@ -30,6 +89,14 @@ export interface EvoLinuxServiceSpec {
 }
 
 export const PLANNED_LINUX_SERVICES: EvoLinuxServiceSpec[] = [
+  {
+    id: 'library',
+    endpoint: `GET ${LINUX_DAEMON_ROUTES.games} · ${LINUX_DAEMON_ROUTES.gameSources}`,
+    linuxComponent: 'Steam VDF / Heroic / Lutris / XDG / ROM scanners',
+    purposeEs: 'Indexación real de bibliotecas de PC, juegos nativos y colecciones de emulación.',
+    purposeEn: 'Real indexing of PC launcher libraries, native titles, and emulation ROM collections.',
+    implemented: false,
+  },
   {
     id: 'hwmon',
     endpoint: `GET ${LINUX_DAEMON_ROUTES.hardware}`,
@@ -49,9 +116,9 @@ export const PLANNED_LINUX_SERVICES: EvoLinuxServiceSpec[] = [
   {
     id: 'launcher',
     endpoint: `POST ${LINUX_DAEMON_ROUTES.launchGame}`,
-    linuxComponent: 'Flatpak / Gamescope / RetroArch / PCSX2 / RPCS3',
-    purposeEs: 'Ejecución de emuladores instalados bajo sesión Wayland/Gamescope.',
-    purposeEn: 'Launching installed emulators under Wayland / Gamescope session.',
+    linuxComponent: 'Flatpak / Gamescope / Steam / Heroic / Lutris / Emulators',
+    purposeEs: 'Ejecución verificada de juegos nativos, lanzadores PC y emuladores bajo Wayland/Gamescope.',
+    purposeEn: 'Verified launching of native titles, PC launchers, and emulators under Wayland / Gamescope.',
     implemented: false,
   },
   {
@@ -88,6 +155,179 @@ export function emptyLinuxSensors(): LinuxTelemetrySensors {
     gpuUsagePct: null,
     powerTdpWatts: null,
     fanRpm: null,
+  };
+}
+
+export function createDisconnectedLinuxSources(
+  reason: string,
+  status: Extract<GameSourceStatus, 'unavailable' | 'not_detected' | 'error'> = 'unavailable'
+): GameSourceDescriptor[] {
+  return LINUX_GAME_SOURCE_SPECS.map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+    kind: spec.kind,
+    status,
+    gameCount: 0,
+    installedCount: 0,
+    supportsInstallCheck: spec.supportsInstallCheck,
+    supportsLaunch: spec.supportsLaunch,
+    reason,
+  }));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+function finiteNumber(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+const VALID_SOURCES = new Set<GameSourceId>([
+  'demo-catalog',
+  'steam',
+  'heroic',
+  'lutris',
+  'linux-native',
+  'roms-emulator',
+]);
+
+const VALID_INSTALL_STATES = new Set<GameInstallState>([
+  'installed',
+  'not_installed',
+  'unknown',
+  'demo_only',
+]);
+
+const VALID_AVAILABILITY_STATES = new Set<GameAvailabilityState>([
+  'available',
+  'missing_files',
+  'unavailable_offline',
+  'demo_virtual',
+]);
+
+const VALID_SOURCE_STATUSES = new Set<GameSourceStatus>([
+  'available',
+  'unavailable',
+  'not_detected',
+  'demo',
+  'error',
+]);
+
+const SOURCE_LABEL_MAP: Record<GameSourceId, string> = {
+  'demo-catalog': 'Catálogo DEMO',
+  steam: 'Steam',
+  heroic: 'Heroic Games Launcher',
+  lutris: 'Lutris',
+  'linux-native': 'Juegos nativos Linux',
+  'roms-emulator': 'ROMs y emuladores',
+};
+
+/**
+ * Validates and normalizes a raw game entry returned by the local Linux daemon.
+ * Never fabricates missing installs or marks unverified entries as DEMO.
+ */
+export function parseDaemonGameItem(raw: unknown): GameItem | null {
+  if (!isRecord(raw)) return null;
+  const id = nonEmptyString(raw.id);
+  const title = nonEmptyString(raw.title);
+  const platformId = nonEmptyString(raw.platformId);
+  if (!id || !title || !platformId) return null;
+
+  const rawSource = nonEmptyString(raw.sourceId) as GameSourceId | null;
+  const sourceId: GameSourceId =
+    rawSource && VALID_SOURCES.has(rawSource) && rawSource !== 'demo-catalog'
+      ? rawSource
+      : 'linux-native';
+
+  // Daemon records default to REAL; never invent DEMO status for host-reported games
+  const recordType = raw.recordType === 'DEMO' ? 'DEMO' : 'REAL';
+  const rawInstall = nonEmptyString(raw.installState) as GameInstallState | null;
+  const installState: GameInstallState =
+    rawInstall && VALID_INSTALL_STATES.has(rawInstall) ? rawInstall : 'unknown';
+
+  const rawAvail = nonEmptyString(raw.availabilityState) as GameAvailabilityState | null;
+  const availabilityState: GameAvailabilityState =
+    rawAvail && VALID_AVAILABILITY_STATES.has(rawAvail)
+      ? rawAvail
+      : installState === 'installed'
+      ? 'available'
+      : 'missing_files';
+
+  const verificationStatus: GameVerificationStatus =
+    raw.verificationStatus === 'DEMO' ||
+    raw.verificationStatus === 'REAL' ||
+    raw.verificationStatus === 'UNVERIFIED'
+      ? raw.verificationStatus
+      : recordType === 'DEMO'
+      ? 'DEMO'
+      : 'REAL';
+
+  const isDemoData = recordType === 'DEMO';
+
+  return {
+    id,
+    title,
+    platformId,
+    recordType,
+    installState,
+    availabilityState,
+    sourceId,
+    year: finiteNumber(raw.year, 0),
+    genre: nonEmptyString(raw.genre) ?? 'PC',
+    developer: nonEmptyString(raw.developer) ?? SOURCE_LABEL_MAP[sourceId],
+    summaryEs: nonEmptyString(raw.summaryEs) ?? '',
+    summaryEn: nonEmptyString(raw.summaryEn) ?? '',
+    coverVariant: 'monolith',
+    coverAccent: sourceId === 'steam' || sourceId === 'roms-emulator' ? '#0EA5FF' : '#F5E100',
+    verificationStatus,
+    isDemoData,
+    installedDemo: false,
+    estimatedSizeGb: finiteNumber(raw.estimatedSizeGb, 0),
+    playTimeMinutes: finiteNumber(raw.playTimeMinutes, 0),
+    lastPlayedIso: nonEmptyString(raw.lastPlayedIso),
+    plannedCommand: nonEmptyString(raw.plannedCommand) ?? '',
+    region: nonEmptyString(raw.region) ?? 'GLOBAL',
+    ratingLabel: nonEmptyString(raw.ratingLabel) ?? (isDemoData ? 'DEMO' : 'REAL'),
+    externalId: nonEmptyString(raw.externalId),
+    executablePath: nonEmptyString(raw.executablePath),
+    emulatorId: nonEmptyString(raw.emulatorId),
+    originLabel: nonEmptyString(raw.originLabel) ?? SOURCE_LABEL_MAP[sourceId],
+  };
+}
+
+/**
+ * Validates and normalizes a raw source descriptor reported by the Linux daemon.
+ */
+export function parseDaemonSourceDescriptor(raw: unknown): GameSourceDescriptor | null {
+  if (!isRecord(raw)) return null;
+  const rawId = nonEmptyString(raw.id) as GameSourceId | null;
+  if (!rawId || !VALID_SOURCES.has(rawId) || rawId === 'demo-catalog') return null;
+  const spec = LINUX_GAME_SOURCE_SPECS.find((s) => s.id === rawId);
+  if (!spec) return null;
+
+  const rawStatus = nonEmptyString(raw.status) as GameSourceStatus | null;
+  const status: GameSourceStatus =
+    rawStatus && VALID_SOURCE_STATUSES.has(rawStatus) ? rawStatus : 'not_detected';
+
+  return {
+    id: spec.id,
+    label: nonEmptyString(raw.label) ?? spec.label,
+    kind: spec.kind,
+    status,
+    gameCount: Math.max(0, Math.floor(finiteNumber(raw.gameCount, 0))),
+    installedCount: Math.max(0, Math.floor(finiteNumber(raw.installedCount, 0))),
+    supportsInstallCheck: raw.supportsInstallCheck === true || spec.supportsInstallCheck,
+    supportsLaunch: raw.supportsLaunch === true || spec.supportsLaunch,
+    reason:
+      nonEmptyString(raw.reason) ??
+      (status === 'available'
+        ? 'Fuente detectada por el servicio Linux.'
+        : 'Fuente no detectada en el sistema.'),
   };
 }
 

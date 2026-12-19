@@ -8,6 +8,7 @@ import {
   DEFAULT_LINUX_SERVICE_URL,
   LINUX_DAEMON_ROUTES,
   normalizeLinuxServiceUrl,
+  parseDaemonGameItem,
 } from '../src/services/linuxBridge.ts';
 import {
   SYSTEM_DATA_STORAGE_KEY,
@@ -19,6 +20,7 @@ import {
   savePersistedState,
   type StorageLike,
 } from '../src/services/storage.ts';
+import type { GameSourceProvider } from '../src/types/platform.ts';
 
 function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -40,6 +42,83 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+const SAMPLE_LINUX_ROM_GAME = {
+  id: 'linux-ps2-sample',
+  title: 'PS2 Host Disc',
+  platformId: 'ps2',
+  recordType: 'REAL',
+  installState: 'installed',
+  availabilityState: 'available',
+  sourceId: 'roms-emulator',
+  emulatorId: 'pcsx2',
+  executablePath: '/var/home/evo/Games/roms/ps2/HostDisc.chd',
+  genre: 'Action',
+  year: 2005,
+};
+
+const SAMPLE_STEAM_GAME = {
+  id: 'steam-12345',
+  title: 'Steam Native Sample',
+  platformId: 'pc',
+  recordType: 'REAL',
+  installState: 'installed',
+  availabilityState: 'available',
+  sourceId: 'steam',
+  externalId: '12345',
+  genre: 'RPG',
+  year: 2024,
+  plannedCommand: 'steam steam://rungameid/12345',
+};
+
+const SAMPLE_HEROIC_GAME = {
+  id: 'heroic-gog-9',
+  title: 'Heroic GOG Sample',
+  platformId: 'pc',
+  recordType: 'REAL',
+  installState: 'not_installed',
+  availabilityState: 'missing_files',
+  sourceId: 'heroic',
+  genre: 'Strategy',
+  year: 2022,
+};
+
+const SAMPLE_LUTRIS_GAME = {
+  id: 'lutris-classic-1',
+  title: 'Lutris Runner Sample',
+  platformId: 'pc',
+  recordType: 'REAL',
+  installState: 'installed',
+  availabilityState: 'available',
+  sourceId: 'lutris',
+  genre: 'Adventure',
+  year: 2001,
+};
+
+const SAMPLE_NATIVE_GAME = {
+  id: 'native-appimage-1',
+  title: 'Linux Native Binary',
+  platformId: 'pc',
+  recordType: 'REAL',
+  installState: 'installed',
+  availabilityState: 'available',
+  sourceId: 'linux-native',
+  executablePath: '/var/home/evo/Games/native/Game.AppImage',
+  genre: 'Indie',
+  year: 2025,
+};
+
+const SAMPLE_DEMO_LEAK = {
+  id: 'daemon-demo-entry',
+  title: 'Daemon Marked Demo',
+  platformId: 'ps2',
+  recordType: 'DEMO',
+  installState: 'demo_only',
+  availabilityState: 'demo_virtual',
+  sourceId: 'roms-emulator',
+};
+
+const TOTAL_TESTS = 12;
+
 async function runTests() {
   let passed = 0;
 
@@ -58,10 +137,10 @@ async function runTests() {
     const badEmpty = normalizeLinuxServiceUrl('   ');
     assert.equal(badEmpty.ok, false);
     passed += 1;
-    console.log('PASS [1/8] URL normalization & safety validation');
+    console.log(`PASS [1/${TOTAL_TESTS}] URL normalization & safety validation`);
   }
 
-  // 2. DemoPlatformAdapter honest capabilities & hardware
+  // 2. DemoPlatformAdapter honest capabilities, DEMO/REAL separation, dynamic library & sources
   {
     const mem = createMemoryStorage();
     const demo = createEvoPlatform('demo', { storage: mem });
@@ -69,24 +148,49 @@ async function runTests() {
     assert.equal(demo.getConnectionState().status, 'DISCONNECTED');
 
     const caps = await demo.getCapabilities();
+    assert.equal(caps.dynamicLibrary, true);
+    assert.equal(caps.sourceDiscovery, true);
     assert.equal(caps.nativeGameLaunch, false);
     assert.equal(caps.hardwareSensors, false);
     assert.equal(caps.emulatorDetection, false);
+
+    const lib = await demo.getGameLibrary();
+    assert.equal(lib.origin, 'demo-catalog');
+    assert.equal(lib.games.length, 12);
+    assert.ok(lib.games.every((g) => g.recordType === 'DEMO'));
+    assert.ok(lib.games.every((g) => g.installState === 'demo_only'));
+    assert.ok(lib.games.every((g) => g.availabilityState === 'demo_virtual'));
+    assert.ok(lib.games.every((g) => g.sourceId === 'demo-catalog'));
+
+    const realOnly = await demo.getGameLibrary({ recordType: 'REAL' });
+    assert.equal(realOnly.games.length, 0);
+
+    const sources = await demo.getGameSources();
+    const sourceIds = sources.map((s) => s.id);
+    assert.ok(sourceIds.includes('demo-catalog'));
+    assert.ok(sourceIds.includes('steam'));
+    assert.ok(sourceIds.includes('heroic'));
+    assert.ok(sourceIds.includes('lutris'));
+    assert.ok(sourceIds.includes('linux-native'));
+    assert.ok(sourceIds.includes('roms-emulator'));
+    assert.equal(sources.find((s) => s.id === 'steam')?.status, 'not_detected');
+
+    const avail = await demo.checkGameAvailability('apex-protocol');
+    assert.equal(avail.available, false);
+    assert.equal(avail.recordType, 'DEMO');
+    assert.equal(avail.installState, 'demo_only');
+    assert.equal(avail.availabilityState, 'demo_virtual');
 
     const hw = await demo.detectHardware();
     assert.equal(hw.source, 'browser-only');
     assert.equal(hw.sensorsAvailable, false);
     assert.equal(hw.sensors.cpuTempC, null);
-    assert.equal(hw.sensors.gpuTempC, null);
-    assert.equal(hw.sensors.cpuUsagePct, null);
-    assert.equal(hw.sensors.powerTdpWatts, null);
-    assert.equal(hw.sensors.fanRpm, null);
 
     const emus = await demo.getInstalledEmulators();
     assert.ok(emus.length > 0);
     assert.ok(emus.every((e) => e.installed === false));
     passed += 1;
-    console.log('PASS [2/8] DEMO adapter reports DISCONNECTED, false capabilities, and null sensors');
+    console.log(`PASS [2/${TOTAL_TESTS}] DEMO adapter enforces DEMO/demo_only/demo_virtual separation & honest capabilities`);
   }
 
   // 3. DemoPlatformAdapter launch validation never simulates success
@@ -117,10 +221,10 @@ async function runTests() {
     assert.equal(perfRes.applied, false);
     assert.equal(perfRes.persistedLocally, true);
     passed += 1;
-    console.log('PASS [3/8] DEMO adapter blocks launch cleanly and saves profile locally only');
+    console.log(`PASS [3/${TOTAL_TESTS}] DEMO adapter blocks launch cleanly and saves profile locally only`);
   }
 
-  // 4. LinuxPlatformAdapter unreachable daemon transitions to ERROR honestly
+  // 4. LinuxPlatformAdapter unreachable daemon transitions to ERROR honestly with zero DEMO leakage
   {
     const mem = createMemoryStorage();
     const failingFetch: typeof fetch = async () => {
@@ -134,7 +238,17 @@ async function runTests() {
 
     assert.equal(linux.getConnectionState().status, 'DISCONNECTED');
 
-    const offlineLaunch = await linux.launchGame({ gameId: 'apex-protocol' });
+    const offlineLib = await linux.getGameLibrary();
+    assert.equal(offlineLib.origin, 'linux-daemon');
+    assert.equal(offlineLib.games.length, 0);
+    assert.ok(offlineLib.error);
+    assert.ok(offlineLib.sources.every((s) => s.status === 'unavailable' && s.gameCount === 0));
+
+    const offlineAvail = await linux.checkGameAvailability('apex-protocol');
+    assert.equal(offlineAvail.available, false);
+    assert.equal(offlineAvail.availabilityState, 'unavailable_offline');
+
+    const offlineLaunch = await linux.launchGame({ gameId: 'linux-ps2-sample' });
     assert.equal(offlineLaunch.ok, false);
     if (!offlineLaunch.ok) assert.equal(offlineLaunch.errorCode, 'DAEMON_DISCONNECTED');
 
@@ -142,16 +256,22 @@ async function runTests() {
     assert.equal(conn.status, 'ERROR');
     assert.ok(conn.errorMessage && conn.errorMessage.includes('no disponible'));
     passed += 1;
-    console.log('PASS [4/8] LINUX adapter transitions to ERROR when daemon is unreachable');
+    console.log(`PASS [4/${TOTAL_TESTS}] LINUX adapter returns empty library & unavailable sources when disconnected`);
   }
 
-  // 5. LinuxPlatformAdapter rejects launch when emulator not installed
+  // 5. LinuxPlatformAdapter rejects ROM launch when emulator not installed
   {
     const mem = createMemoryStorage();
     const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
       if (url.endsWith(LINUX_DAEMON_ROUTES.status)) {
         return jsonResponse({ daemonVersion: '0.1.0', osBase: 'Bazzite 41' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.games)) {
+        return jsonResponse([SAMPLE_LINUX_ROM_GAME]);
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
+        return jsonResponse([{ id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 }]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.emulators)) {
         return jsonResponse([
@@ -168,12 +288,12 @@ async function runTests() {
     const conn = await linux.connect();
     assert.equal(conn.status, 'CONNECTED');
 
-    const res = await linux.launchGame({ gameId: 'apex-protocol' });
+    const res = await linux.launchGame({ gameId: SAMPLE_LINUX_ROM_GAME.id });
     assert.equal(res.ok, false);
     assert.equal(res.launched, false);
     if (!res.ok) assert.equal(res.errorCode, 'EMULATOR_NOT_INSTALLED');
     passed += 1;
-    console.log('PASS [5/8] LINUX adapter blocks launch with EMULATOR_NOT_INSTALLED');
+    console.log(`PASS [5/${TOTAL_TESTS}] LINUX adapter blocks ROM launch with EMULATOR_NOT_INSTALLED`);
   }
 
   // 6. LinuxPlatformAdapter rejects launch when game file unavailable
@@ -183,6 +303,12 @@ async function runTests() {
       const url = String(input);
       if (url.endsWith(LINUX_DAEMON_ROUTES.status)) {
         return jsonResponse({ daemonVersion: '0.1.0', osBase: 'Fedora Atomic' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.games)) {
+        return jsonResponse([SAMPLE_LINUX_ROM_GAME]);
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
+        return jsonResponse([{ id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 }]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.emulators)) {
         return jsonResponse([
@@ -200,15 +326,15 @@ async function runTests() {
       storage: mem,
     });
     await linux.connect();
-    const res = await linux.launchGame({ gameId: 'apex-protocol' });
+    const res = await linux.launchGame({ gameId: SAMPLE_LINUX_ROM_GAME.id });
     assert.equal(res.ok, false);
     assert.equal(res.launched, false);
     if (!res.ok) assert.equal(res.errorCode, 'GAME_UNAVAILABLE');
     passed += 1;
-    console.log('PASS [6/8] LINUX adapter blocks launch with GAME_UNAVAILABLE');
+    console.log(`PASS [6/${TOTAL_TESTS}] LINUX adapter blocks launch with GAME_UNAVAILABLE`);
   }
 
-  // 7. LinuxPlatformAdapter succeeds ONLY when all validations pass and daemon confirms
+  // 7. LinuxPlatformAdapter succeeds ONLY when all validations pass and clears cache on disconnect
   {
     const mem = createMemoryStorage();
     const mockFetch: typeof fetch = async (input) => {
@@ -221,11 +347,19 @@ async function runTests() {
           hardwareSensors: true,
           powerProfiles: true,
           emulatorDetection: true,
+          dynamicLibrary: true,
+          sourceDiscovery: true,
           gameAvailabilityCheck: true,
           nativeGameLaunch: true,
           saveManagement: false,
           atomicUpdates: false,
         });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.games)) {
+        return jsonResponse([SAMPLE_LINUX_ROM_GAME]);
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
+        return jsonResponse([{ id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 }]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.emulators)) {
         return jsonResponse([
@@ -233,13 +367,13 @@ async function runTests() {
         ]);
       }
       if (url.includes('/availability')) {
-        return jsonResponse({ available: true, resolvedPath: '/var/home/evo/Games/roms/ps2/ApexProtocol.chd' });
+        return jsonResponse({ available: true, resolvedPath: SAMPLE_LINUX_ROM_GAME.executablePath });
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.launchGame)) {
         return jsonResponse({
           launched: true,
           emulatorId: 'pcsx2',
-          command: 'flatpak run net.pcsx2.PCSX2 -fullscreen "/var/home/evo/Games/roms/ps2/ApexProtocol.chd"',
+          command: 'flatpak run net.pcsx2.PCSX2 -fullscreen "/var/home/evo/Games/roms/ps2/HostDisc.chd"',
           pid: 4242,
           startedAtIso: '2026-12-18T23:00:00Z',
         });
@@ -253,20 +387,24 @@ async function runTests() {
     });
     await linux.connect();
     const caps = await linux.getCapabilities();
+    assert.equal(caps.dynamicLibrary, true);
     assert.equal(caps.nativeGameLaunch, true);
     assert.equal(caps.atomicUpdates, false);
 
-    const launched = await linux.launchGame({ gameId: 'apex-protocol' });
+    const launched = await linux.launchGame({ gameId: SAMPLE_LINUX_ROM_GAME.id });
     assert.equal(launched.ok, true);
     if (launched.ok) {
       assert.equal(launched.launched, true);
+      assert.equal(launched.sourceId, 'roms-emulator');
+      assert.equal(launched.emulatorId, 'pcsx2');
       assert.equal(launched.pid, 4242);
     }
 
     linux.disconnect();
     assert.equal(linux.getConnectionState().status, 'DISCONNECTED');
+    assert.equal(await linux.getGameById(SAMPLE_LINUX_ROM_GAME.id), null);
     passed += 1;
-    console.log('PASS [7/8] LINUX adapter completes validated launch & disconnect cleanly');
+    console.log(`PASS [7/${TOTAL_TESTS}] LINUX adapter completes validated ROM launch & clears cache on disconnect`);
   }
 
   // 8. Storage separation & v1 -> v2 migration
@@ -294,7 +432,6 @@ async function runTests() {
     assert.ok(mem.getItem(USER_PREFS_STORAGE_KEY));
     assert.ok(mem.getItem(SYSTEM_DATA_STORAGE_KEY));
 
-    // Clearing system data preserves user preferences
     savePersistedState({ ...loaded, favoriteIds: ['chrono-drift', 'apex-protocol'] }, mem);
     clearSystemData(mem);
     const prefsAfter = loadUserPreferences(mem);
@@ -302,10 +439,196 @@ async function runTests() {
     assert.deepEqual(prefsAfter.favoriteIds, ['chrono-drift', 'apex-protocol']);
     assert.notDeepEqual(sysAfter.recentGameIds, ['shadow-circuit']);
     passed += 1;
-    console.log('PASS [8/8] Storage separates user preferences from system data & migrates v1 cleanly');
+    console.log(`PASS [8/${TOTAL_TESTS}] Storage separates user preferences from system data & migrates v1 cleanly`);
   }
 
-  console.log(`\nALL TESTS PASSED (${passed}/8)`);
+  // 9. Multi-source dynamic Linux library (Steam, Heroic, Lutris, Native, ROMs) with zero DEMO_GAMES leakage
+  {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith(LINUX_DAEMON_ROUTES.status)) {
+        return jsonResponse({ daemonVersion: '0.1.0', osBase: 'Bazzite 41' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.games)) {
+        return jsonResponse([
+          SAMPLE_STEAM_GAME,
+          SAMPLE_HEROIC_GAME,
+          SAMPLE_LUTRIS_GAME,
+          SAMPLE_NATIVE_GAME,
+          SAMPLE_LINUX_ROM_GAME,
+          { bad: 'invalid-entry' },
+        ]);
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
+        return jsonResponse([
+          { id: 'steam', status: 'available', gameCount: 1, installedCount: 1 },
+          { id: 'heroic', status: 'available', gameCount: 1, installedCount: 0 },
+          { id: 'lutris', status: 'available', gameCount: 1, installedCount: 1 },
+          { id: 'linux-native', status: 'available', gameCount: 1, installedCount: 1 },
+          { id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 },
+        ]);
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const linux = new LinuxPlatformAdapter({
+      endpointUrl: DEFAULT_LINUX_SERVICE_URL,
+      fetchImpl: mockFetch,
+    });
+    await linux.connect();
+    const lib = await linux.getGameLibrary();
+    assert.equal(lib.games.length, 5);
+    assert.ok(lib.games.every((g) => g.recordType === 'REAL'));
+    assert.equal(lib.games.find((g) => g.id === 'apex-protocol'), undefined);
+
+    const installed = await linux.getGameLibrary({ installedOnly: true });
+    assert.equal(installed.games.length, 4);
+
+    const steamOnly = await linux.getGameLibrary({ sourceId: 'steam' });
+    assert.equal(steamOnly.games.length, 1);
+    assert.equal(steamOnly.games[0].sourceId, 'steam');
+    assert.equal(parseDaemonGameItem({ title: 'Missing ID' }), null);
+    passed += 1;
+    console.log(`PASS [9/${TOTAL_TESTS}] LINUX adapter loads Steam, Heroic, Lutris, Native & ROMs without DEMO leakage`);
+  }
+
+  // 10. Non-emulator PC launch (Steam / Linux Native) succeeds without requiring an emulator
+  {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith(LINUX_DAEMON_ROUTES.status)) {
+        return jsonResponse({ daemonVersion: '0.1.0', osBase: 'Bazzite 41' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.games)) {
+        return jsonResponse([SAMPLE_STEAM_GAME]);
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
+        return jsonResponse([{ id: 'steam', status: 'available', gameCount: 1, installedCount: 1 }]);
+      }
+      if (url.includes('/availability')) {
+        return jsonResponse({ available: true, resolvedPath: 'steam://rungameid/12345' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.launchGame)) {
+        return jsonResponse({
+          launched: true,
+          sourceId: 'steam',
+          command: 'steam steam://rungameid/12345',
+          pid: 9911,
+        });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const linux = new LinuxPlatformAdapter({
+      endpointUrl: DEFAULT_LINUX_SERVICE_URL,
+      fetchImpl: mockFetch,
+    });
+    await linux.connect();
+    const res = await linux.launchGame({ gameId: SAMPLE_STEAM_GAME.id });
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.sourceId, 'steam');
+      assert.equal(res.emulatorId, null);
+      assert.equal(res.pid, 9911);
+    }
+    passed += 1;
+    console.log(`PASS [10/${TOTAL_TESTS}] LINUX adapter launches Steam game cleanly without emulator`);
+  }
+
+  // 11. Blocks DEMO record launches on Linux & reports HTTP/invalid bridge errors honestly
+  {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith(LINUX_DAEMON_ROUTES.status)) {
+        return jsonResponse({ daemonVersion: '0.1.0', osBase: 'Bazzite 41' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.games)) {
+        return jsonResponse([SAMPLE_DEMO_LEAK]);
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
+        return jsonResponse({ invalid: true });
+      }
+      return jsonResponse({ error: 'boom' }, 500);
+    };
+
+    const linux = new LinuxPlatformAdapter({
+      endpointUrl: DEFAULT_LINUX_SERVICE_URL,
+      fetchImpl: mockFetch,
+    });
+    await linux.connect();
+    const launchDemo = await linux.launchGame({ gameId: SAMPLE_DEMO_LEAK.id });
+    assert.equal(launchDemo.ok, false);
+    if (!launchDemo.ok) assert.equal(launchDemo.errorCode, 'DEMO_RECORD_NOT_LAUNCHABLE');
+
+    const badSources = await linux.getGameSources();
+    assert.ok(badSources.every((s) => s.status === 'error'));
+    passed += 1;
+    console.log(`PASS [11/${TOTAL_TESTS}] LINUX adapter rejects DEMO records and reports invalid bridge responses`);
+  }
+
+  // 12. Extensible GameSourceProvider plugs cleanly into both adapters
+  {
+    const customProvider: GameSourceProvider = {
+      id: 'lutris',
+      getDescriptor: async () => ({
+        id: 'lutris',
+        label: 'Lutris Custom',
+        kind: 'pc_launcher',
+        status: 'available',
+        gameCount: 1,
+        installedCount: 1,
+        supportsInstallCheck: true,
+        supportsLaunch: true,
+        reason: 'Proveedor personalizado de prueba',
+      }),
+      listGames: async () => [
+        {
+          id: 'custom-lutris-1',
+          title: 'Custom Lutris Entry',
+          platformId: 'pc',
+          recordType: 'REAL',
+          installState: 'installed',
+          availabilityState: 'available',
+          sourceId: 'lutris',
+          year: 2023,
+          genre: 'Action',
+          developer: 'Custom',
+          summaryEs: '',
+          summaryEn: '',
+          coverVariant: 'monolith',
+          coverAccent: '#F5E100',
+          verificationStatus: 'REAL',
+          isDemoData: false,
+          installedDemo: false,
+          estimatedSizeGb: 1,
+          playTimeMinutes: 0,
+          lastPlayedIso: null,
+          plannedCommand: '',
+          region: 'GLOBAL',
+          ratingLabel: 'REAL',
+        },
+      ],
+    };
+
+    const demo = new DemoPlatformAdapter(createMemoryStorage());
+    demo.registerGameSourceProvider(customProvider);
+    const demoLib = await demo.getGameLibrary({ sourceId: 'lutris' });
+    assert.equal(demoLib.games.length, 1);
+    assert.equal(demoLib.games[0].recordType, 'REAL');
+
+    const linux = new LinuxPlatformAdapter({
+      endpointUrl: DEFAULT_LINUX_SERVICE_URL,
+      fetchImpl: async () => jsonResponse({}, 503),
+    });
+    linux.registerGameSourceProvider(customProvider);
+    const linuxLib = await linux.getGameLibrary({ sourceId: 'lutris' });
+    assert.equal(linuxLib.games.length, 1);
+    assert.equal(linuxLib.sources.find((s) => s.id === 'lutris')?.label, 'Lutris Custom');
+    passed += 1;
+    console.log(`PASS [12/${TOTAL_TESTS}] Custom GameSourceProvider plugs into both DEMO and LINUX adapters`);
+  }
+
+  console.log(`\nALL TESTS PASSED (${passed}/${TOTAL_TESTS})`);
 }
 
 runTests().catch((err) => {

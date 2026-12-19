@@ -84,15 +84,15 @@ export function HomeView({
   const favoriteGames = favoriteIds
     .map((id) => gamesById[id])
     .filter(Boolean) as GameItem[];
-  const defaultFeatured = recentGames[0] || games[0];
-  const [spotlightId, setSpotlightId] = useState<string>(defaultFeatured.id);
+  const defaultFeatured: GameItem | undefined = recentGames[0] || games[0];
+  const [spotlightId, setSpotlightId] = useState<string>(defaultFeatured?.id ?? '');
 
-  const featured = gamesById[spotlightId] || defaultFeatured;
-  const featuredPlatform = CONSOLES_BY_ID[featured.platformId];
-  const featuredHours = (
-    (playTimes[featured.id] ?? featured.playTimeMinutes) / 60
-  ).toFixed(1);
-  const featuredIsFav = favoriteIds.includes(featured.id);
+  const featured: GameItem | undefined = gamesById[spotlightId] || defaultFeatured;
+  const featuredPlatform = featured ? CONSOLES_BY_ID[featured.platformId] : undefined;
+  const featuredHours = featured
+    ? ((playTimes[featured.id] ?? featured.playTimeMinutes) / 60).toFixed(1)
+    : '0.0';
+  const featuredIsFav = featured ? favoriteIds.includes(featured.id) : false;
 
   const quickConsoles = QUICK_CONSOLE_IDS.map((id) => CONSOLES_BY_ID[id]).filter(
     Boolean
@@ -131,9 +131,9 @@ export function HomeView({
     custom: dict.performance.profileCustom,
   };
 
-  const featuredBanner = resolveGameMedia(featured, 'banner');
+  const featuredBanner = featured ? resolveGameMedia(featured, 'banner') : null;
   const featuredTheme = FAMILY_VISUAL_THEME[featuredPlatform?.family || 'playstation'];
-  const featuredStatus = getGameVerificationStatus(featured);
+  const featuredStatus = featured ? getGameVerificationStatus(featured) : 'UNVERIFIED';
 
   return (
     <div className="evo-view-enter evo-ambient-top">
@@ -147,7 +147,7 @@ export function HomeView({
               backgroundImage: `radial-gradient(ellipse at 82% 20%, ${featuredTheme.softGlow} 0%, transparent 58%), linear-gradient(135deg, #131824 0%, #070709 68%)`,
             }}
           >
-            {featuredBanner.verified && featuredBanner.url ? (
+            {featured && featuredBanner?.verified && featuredBanner.url ? (
               <img
                 key={featured.id}
                 src={featuredBanner.url}
@@ -169,7 +169,13 @@ export function HomeView({
                   {featuredPlatform?.monogram || 'EVO'}
                 </span>
                 <span className="font-mono-tabular text-xs tracking-[0.1em] text-[#9CA3AF]/75">
-                  {dict.home.typographicSleeveLabel}
+                  {featured
+                    ? dict.home.typographicSleeveLabel
+                    : connection.mode === 'linux'
+                    ? language === 'es'
+                      ? 'Sin biblioteca sincronizada desde el daemon Linux'
+                      : 'No library synced from Linux daemon'
+                    : ''}
                 </span>
               </div>
             )}
@@ -182,90 +188,118 @@ export function HomeView({
               className="absolute inset-0 bg-gradient-to-t from-[#070709] via-[#070709]/24 to-transparent"
             />
 
-            <div className="relative z-10 max-w-2xl p-6 sm:p-9 lg:p-11">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#C9CED8]">
-                <span className="font-semibold tracking-[0.16em] text-[#F5E100]">
-                  {dict.home.featuredLabel}
-                </span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="font-semibold text-[#0EA5FF]">
-                  {featuredPlatform?.shortName}
-                </span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="text-[#D1D5DB]">
-                  {featuredPlatform?.familyLabel || featuredTheme.label}
-                </span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="tabular-nums">{featured.year}</span>
-                {showDemoMarkers && (
-                  <>
-                    <span aria-hidden="true" className="text-white/25">·</span>
-                    <span
-                      className={
-                        featuredStatus === 'REAL'
-                          ? 'font-mono-tabular font-semibold text-[#0EA5FF]'
-                          : 'font-mono-tabular font-semibold text-[#F5E100]'
-                      }
-                    >
-                      {dict.verification[featuredStatus]}
-                    </span>
-                  </>
-                )}
-              </div>
-
-              <h1
-                className="font-display mt-3 text-5xl leading-[0.9] font-extrabold tracking-tight text-[#F4F4F6] sm:text-7xl"
-                style={{ textWrap: 'balance' }}
-              >
-                {featured.title}
-              </h1>
-
-              <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#D1D5DB]/90 sm:text-[15px]">
-                {language === 'es' ? featured.summaryEs : featured.summaryEn}
-              </p>
-
-              <div className="mt-4 flex flex-wrap items-center gap-2.5 text-xs text-[#9CA3AF]">
-                <span>{featured.genre}</span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="font-mono-tabular text-[#E5E7EB]">
-                  {featuredHours} h {dict.home.hoursPlayed}
-                </span>
-              </div>
-
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  data-game-id={featured.id}
-                  onClick={() => onOpenGame(featured)}
-                  className="flex h-12 items-center gap-2.5 bg-[#F5E100] px-7 text-sm font-bold tracking-wide text-[#070709] transition-all hover:brightness-105 active:scale-[0.98] whitespace-nowrap shrink-0"
-                >
-                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>{dict.home.resume}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleFavorite(featured.id)}
-                  aria-label={
-                    featuredIsFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd
-                  }
-                  className={`flex h-12 items-center gap-2 px-5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    featuredIsFav
-                      ? 'bg-[#F5E100]/16 text-[#F5E100] ring-1 ring-inset ring-[#F5E100]/50'
-                      : 'bg-white/[0.08] text-[#F4F4F6] hover:bg-white/[0.15]'
-                  }`}
-                >
-                  <Heart
-                    className={`h-4 w-4 ${featuredIsFav ? 'fill-current' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {featuredIsFav
-                      ? dict.modal.favoriteRemove
-                      : dict.modal.favoriteAdd}
+            {featured ? (
+              <div className="relative z-10 max-w-2xl p-6 sm:p-9 lg:p-11">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#C9CED8]">
+                  <span className="font-semibold tracking-[0.16em] text-[#F5E100]">
+                    {dict.home.featuredLabel}
                   </span>
-                </button>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  <span className="font-semibold text-[#0EA5FF]">
+                    {featuredPlatform?.shortName}
+                  </span>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  <span className="text-[#D1D5DB]">
+                    {featuredPlatform?.familyLabel || featuredTheme.label}
+                  </span>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  <span className="tabular-nums">{featured.year}</span>
+                  {showDemoMarkers && (
+                    <>
+                      <span aria-hidden="true" className="text-white/25">·</span>
+                      <span
+                        className={
+                          featuredStatus === 'REAL'
+                            ? 'font-mono-tabular font-semibold text-[#0EA5FF]'
+                            : 'font-mono-tabular font-semibold text-[#F5E100]'
+                        }
+                      >
+                        {dict.verification[featuredStatus]}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <h1
+                  className="font-display mt-3 text-5xl leading-[0.9] font-extrabold tracking-tight text-[#F4F4F6] sm:text-7xl"
+                  style={{ textWrap: 'balance' }}
+                >
+                  {featured.title}
+                </h1>
+
+                <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#D1D5DB]/90 sm:text-[15px]">
+                  {language === 'es' ? featured.summaryEs : featured.summaryEn}
+                </p>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2.5 text-xs text-[#9CA3AF]">
+                  <span>{featured.genre}</span>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  <span className="font-mono-tabular text-[#E5E7EB]">
+                    {featuredHours} h {dict.home.hoursPlayed}
+                  </span>
+                </div>
+
+                <div className="mt-7 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    data-game-id={featured.id}
+                    onClick={() => onOpenGame(featured)}
+                    className="flex h-12 items-center gap-2.5 bg-[#F5E100] px-7 text-sm font-bold tracking-wide text-[#070709] transition-all hover:brightness-105 active:scale-[0.98] whitespace-nowrap shrink-0"
+                  >
+                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                    <span>{dict.home.resume}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(featured.id)}
+                    aria-label={
+                      featuredIsFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd
+                    }
+                    className={`flex h-12 items-center gap-2 px-5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      featuredIsFav
+                        ? 'bg-[#F5E100]/16 text-[#F5E100] ring-1 ring-inset ring-[#F5E100]/50'
+                        : 'bg-white/[0.08] text-[#F4F4F6] hover:bg-white/[0.15]'
+                    }`}
+                  >
+                    <Heart
+                      className={`h-4 w-4 ${featuredIsFav ? 'fill-current' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {featuredIsFav
+                        ? dict.modal.favoriteRemove
+                        : dict.modal.favoriteAdd}
+                    </span>
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="relative z-10 max-w-2xl p-6 sm:p-9 lg:p-11">
+                <p className="font-mono-tabular text-xs font-semibold tracking-[0.14em] text-[#F5E100]">
+                  {connection.mode.toUpperCase()} · {connection.status}
+                </p>
+                <h1 className="font-display mt-3 text-5xl leading-[0.92] font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
+                  {language === 'es'
+                    ? 'Sin juegos indexados en Linux'
+                    : 'No Linux games indexed'}
+                </h1>
+                <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#C9CED8]">
+                  {language === 'es'
+                    ? 'EVO no mezcla datos DEMO cuando el modo LINUX está activo. Conecta el servicio local en Configuración → Sistema para cargar Steam, Heroic, Lutris, juegos nativos y ROMs.'
+                    : 'EVO never mixes DEMO entries into LINUX mode. Connect the local daemon in Settings → System to load Steam, Heroic, Lutris, native titles, and ROMs.'}
+                </p>
+                <div className="mt-7 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('settings')}
+                    className="flex h-12 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold tracking-wide text-[#070709]"
+                  >
+                    <span>{dict.pcGames.checkConnection}</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Operations Column: Continue Playing + Real Connection & Profile */}
@@ -287,7 +321,7 @@ export function HomeView({
                   const hours = (
                     (playTimes[game.id] ?? game.playTimeMinutes) / 60
                   ).toFixed(1);
-                  const isSpot = game.id === featured.id;
+                  const isSpot = featured ? game.id === featured.id : false;
                   return (
                     <button
                       key={game.id}
@@ -480,7 +514,7 @@ export function HomeView({
             {recentGames.slice(0, 6).map((game) => {
               const platform = CONSOLES_BY_ID[game.platformId];
               const isFav = favoriteIds.includes(game.id);
-              const isSpotlight = game.id === featured.id;
+              const isSpotlight = featured ? game.id === featured.id : false;
               return (
                 <div key={game.id} className="group flex flex-col">
                   <div className="relative">

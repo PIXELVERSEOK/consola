@@ -1,13 +1,16 @@
 import { CONSOLES_BY_ID } from '../../data/consoles';
 import { EMULATORS } from '../../data/emulators';
-import { DEMO_GAMES } from '../../data/games';
-import { PerformanceProfileState } from '../../types/evo';
+import { GameItem, PerformanceProfileState } from '../../types/evo';
 import {
   EmulatorRuntimeStatus,
   EvoPlatform,
   GameAvailabilityResult,
   GameLaunchRequest,
   GameLaunchResult,
+  GameLibraryQuery,
+  GameLibraryResult,
+  GameSourceDescriptor,
+  GameSourceProvider,
   HardwareDetectionResult,
   LinuxTelemetrySensors,
   PerformanceProfileResult,
@@ -16,9 +19,13 @@ import {
   SystemStatusResult,
 } from '../../types/platform';
 import {
+  createDisconnectedLinuxSources,
   emptyLinuxSensors,
   LINUX_DAEMON_ROUTES,
+  LINUX_GAME_SOURCE_SPECS,
   normalizeLinuxServiceUrl,
+  parseDaemonGameItem,
+  parseDaemonSourceDescriptor,
   probeBrowserHardware,
 } from '../linuxBridge';
 import { loadUserPreferences, saveUserPreferences, StorageLike } from '../storage';
@@ -27,6 +34,8 @@ const EMPTY_CAPABILITIES: PlatformCapabilities = {
   hardwareSensors: false,
   powerProfiles: false,
   emulatorDetection: false,
+  dynamicLibrary: false,
+  sourceDiscovery: false,
   gameAvailabilityCheck: false,
   nativeGameLaunch: false,
   saveManagement: false,
@@ -52,10 +61,29 @@ function nullableString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
+function applyLibraryQuery(games: GameItem[], query?: GameLibraryQuery): GameItem[] {
+  if (!query) return [...games];
+  const search = query.search?.trim().toLowerCase() ?? '';
+  return games.filter((game) => {
+    if (query.sourceId && game.sourceId !== query.sourceId) return false;
+    if (query.recordType && game.recordType !== query.recordType) return false;
+    if (query.platformId && game.platformId !== query.platformId) return false;
+    if (query.installedOnly && game.installState !== 'installed') return false;
+    if (search) {
+      const hay = `${game.title} ${game.platformId} ${game.genre} ${game.developer}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+}
+
 /**
- * HTTP client adapter prepared to communicate with a future local EVO Linux daemon.
- * Does NOT pretend the daemon exists; transitions cleanly through
- * DISCONNECTED -> CONNECTING -> CONNECTED | ERROR with real timeout handling.
+ * HTTP client adapter for the future local EVO Linux daemon.
+ *
+ * Strictly decoupled from `DEMO_GAMES`:
+ * - Library entries come exclusively from `linuxBridge` (`/v1/games`) or registered real `GameSourceProvider`s.
+ * - Prepared for Steam, Heroic Games Launcher, Lutris, native Linux titles, and ROMs/emulators.
+ * - Never fabricates installations or simulates successful launches when disconnected.
  */
 export class LinuxPlatformAdapter implements EvoPlatform {
   public readonly mode = 'linux' as const;
@@ -63,6 +91,8 @@ export class LinuxPlatformAdapter implements EvoPlatform {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
   private readonly storage?: StorageLike | null;
+  private readonly extraProviders = new Map<string, GameSourceProvider>();
+  private cachedGames: GameItem[] = [];
   private connection: PlatformConnectionState;
 
   constructor(options: LinuxPlatformOptions) {
@@ -81,6 +111,10 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       daemonVersion: null,
       osBase: null,
     };
+  }
+
+  public registerGameSourceProvider(provider: GameSourceProvider): void {
+    this.extraProviders.set(provider.id, provider);
   }
 
   public getConnectionState(): PlatformConnectionState {
@@ -138,6 +172,7 @@ export class LinuxPlatformAdapter implements EvoPlatform {
   public async connect(): Promise<PlatformConnectionState> {
     const normalized = normalizeLinuxServiceUrl(this.rawEndpointUrl);
     if (!normalized.ok) {
+      this.cachedGames = [];
       this.connection = {
         status: 'ERROR',
         mode: 'linux',
@@ -162,6 +197,7 @@ export class LinuxPlatformAdapter implements EvoPlatform {
 
     const res = await this.requestJson<unknown>(LINUX_DAEMON_ROUTES.status);
     if (!res.ok || !isRecord(res.data)) {
+      this.cachedGames = [];
       this.connection = {
         status: 'ERROR',
         mode: 'linux',
@@ -189,6 +225,7 @@ export class LinuxPlatformAdapter implements EvoPlatform {
   }
 
   public disconnect(): void {
+    this.cachedGames = [];
     const normalized = normalizeLinuxServiceUrl(this.rawEndpointUrl);
     this.connection = {
       status: 'DISCONNECTED',
@@ -213,6 +250,8 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       hardwareSensors: res.data.hardwareSensors === true,
       powerProfiles: res.data.powerProfiles === true,
       emulatorDetection: res.data.emulatorDetection === true,
+      dynamicLibrary: res.data.dynamicLibrary === true,
+      sourceDiscovery: res.data.sourceDiscovery === true,
       gameAvailabilityCheck: res.data.gameAvailabilityCheck === true,
       nativeGameLaunch: res.data.nativeGameLaunch === true,
       saveManagement: res.data.saveManagement === true,
@@ -222,8 +261,10 @@ export class LinuxPlatformAdapter implements EvoPlatform {
 
   public async getSystemStatus(): Promise<SystemStatusResult> {
     const capabilities = await this.getCapabilities();
-    const emulators =
-      this.connection.status === 'CONNECTED' ? await this.getInstalledEmulators() : null;
+    const [emulators, library] =
+      this.connection.status === 'CONNECTED'
+        ? await Promise.all([this.getInstalledEmulators(), this.getGameLibrary()])
+        : [null, await this.getGameLibrary()];
     const installedCount = emulators ? emulators.filter((e) => e.installed).length : null;
 
     return {
@@ -231,6 +272,8 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       connection: this.getConnectionState(),
       capabilities,
       installedEmulatorCount: installedCount,
+      libraryCount: library.games.length,
+      sourceCount: library.sources.length,
       notes:
         this.connection.status === 'CONNECTED'
           ? 'Conectado al servicio local EVO Linux.'
@@ -342,100 +385,223 @@ export class LinuxPlatformAdapter implements EvoPlatform {
         detectedVersion: nullableString(entry.detectedVersion),
         executablePath: nullableString(entry.executablePath),
         source,
-        reason: nullableString(entry.reason) || (entry.installed === true ? 'Instalado' : 'No instalado'),
+        reason:
+          nullableString(entry.reason) ||
+          (entry.installed === true ? 'Instalado' : 'No instalado'),
       };
     });
   }
 
+  public async getGameSources(): Promise<GameSourceDescriptor[]> {
+    const byId = new Map<string, GameSourceDescriptor>();
+
+    if (this.connection.status !== 'CONNECTED') {
+      const disconnectedReason =
+        this.connection.errorMessage ||
+        'Servicio Linux desconectado: no es posible consultar fuentes instaladas.';
+      for (const spec of createDisconnectedLinuxSources(disconnectedReason, 'unavailable')) {
+        byId.set(spec.id, spec);
+      }
+    } else {
+      const res = await this.requestJson<unknown>(LINUX_DAEMON_ROUTES.gameSources);
+      if (!res.ok || !Array.isArray(res.data)) {
+        const errReason = res.ok
+          ? 'Respuesta inválida del daemon al consultar fuentes de juegos.'
+          : res.error;
+        for (const spec of createDisconnectedLinuxSources(errReason, 'error')) {
+          byId.set(spec.id, spec);
+        }
+      } else {
+        const parsedMap = new Map<string, GameSourceDescriptor>();
+        for (const raw of res.data) {
+          const parsed = parseDaemonSourceDescriptor(raw);
+          if (parsed) parsedMap.set(parsed.id, parsed);
+        }
+        for (const spec of LINUX_GAME_SOURCE_SPECS) {
+          byId.set(
+            spec.id,
+            parsedMap.get(spec.id) ?? {
+              id: spec.id,
+              label: spec.label,
+              kind: spec.kind,
+              status: 'not_detected',
+              gameCount: 0,
+              installedCount: 0,
+              supportsInstallCheck: spec.supportsInstallCheck,
+              supportsLaunch: spec.supportsLaunch,
+              reason: 'No reportado por el servicio Linux.',
+            }
+          );
+        }
+      }
+    }
+
+    for (const provider of this.extraProviders.values()) {
+      byId.set(provider.id, await provider.getDescriptor());
+    }
+
+    return Array.from(byId.values());
+  }
+
+  public async getGameLibrary(query?: GameLibraryQuery): Promise<GameLibraryResult> {
+    const syncedAtIso = new Date().toISOString();
+    const games: GameItem[] = [];
+    let error: string | null = null;
+
+    if (this.connection.status !== 'CONNECTED') {
+      this.cachedGames = [];
+      error =
+        this.connection.errorMessage ||
+        'Servicio Linux desconectado: la biblioteca real requiere conexión con el daemon local.';
+    } else {
+      const res = await this.requestJson<unknown>(LINUX_DAEMON_ROUTES.games);
+      if (!res.ok || !Array.isArray(res.data)) {
+        this.cachedGames = [];
+        error = res.ok
+          ? 'Respuesta inválida del daemon al obtener la biblioteca de juegos.'
+          : res.error;
+      } else {
+        const seen = new Set<string>();
+        for (const raw of res.data) {
+          const parsed = parseDaemonGameItem(raw);
+          if (parsed && !seen.has(parsed.id)) {
+            seen.add(parsed.id);
+            games.push(parsed);
+          }
+        }
+        this.cachedGames = games;
+      }
+    }
+
+    // Merge optional registered external source providers without duplicates
+    const seen = new Set(games.map((g) => g.id));
+    for (const provider of this.extraProviders.values()) {
+      const provided = await provider.listGames();
+      for (const item of provided) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          games.push(item);
+        }
+      }
+    }
+
+    const sources = await this.getGameSources();
+
+    return {
+      mode: 'linux',
+      origin: 'linux-daemon',
+      syncedAtIso,
+      games: applyLibraryQuery(games, query),
+      sources,
+      error,
+    };
+  }
+
+  public async getGameById(gameId: string): Promise<GameItem | null> {
+    const cached = this.cachedGames.find((g) => g.id === gameId);
+    if (cached) return cached;
+
+    for (const provider of this.extraProviders.values()) {
+      const provided = await provider.listGames();
+      const match = provided.find((g) => g.id === gameId);
+      if (match) return match;
+    }
+
+    if (this.connection.status !== 'CONNECTED') {
+      return null;
+    }
+
+    const singleRes = await this.requestJson<unknown>(LINUX_DAEMON_ROUTES.gameById(gameId));
+    if (singleRes.ok) {
+      const parsed = parseDaemonGameItem(singleRes.data);
+      if (parsed) return parsed;
+    }
+
+    const library = await this.getGameLibrary();
+    return library.games.find((g) => g.id === gameId) ?? null;
+  }
+
   public async checkGameAvailability(gameId: string): Promise<GameAvailabilityResult> {
-    const game = DEMO_GAMES.find((g) => g.id === gameId);
+    if (this.connection.status !== 'CONNECTED') {
+      return {
+        gameId,
+        existsInCatalog: false,
+        recordType: null,
+        sourceId: null,
+        installState: 'unknown',
+        availabilityState: 'unavailable_offline',
+        available: false,
+        resolvedPath: null,
+        emulatorId: null,
+        reason:
+          this.connection.errorMessage ||
+          'Servicio Linux desconectado: no se puede comprobar la disponibilidad real en disco.',
+      };
+    }
+
+    const game = await this.getGameById(gameId);
     if (!game) {
       return {
         gameId,
         existsInCatalog: false,
+        recordType: null,
+        sourceId: null,
+        installState: 'unknown',
+        availabilityState: 'missing_files',
         available: false,
         resolvedPath: null,
         emulatorId: null,
-        reason: 'El juego no existe en el catálogo.',
+        reason: 'El juego no existe en la biblioteca reportada por el servicio Linux.',
       };
     }
 
     const platform = CONSOLES_BY_ID[game.platformId];
-    if (this.connection.status !== 'CONNECTED') {
-      return {
-        gameId: game.id,
-        existsInCatalog: true,
-        available: false,
-        resolvedPath: null,
-        emulatorId: platform?.emulatorId ?? null,
-        reason: 'Servicio Linux desconectado: no se puede comprobar si el archivo existe en disco.',
-      };
-    }
-
+    const fallbackEmulatorId = game.emulatorId ?? platform?.emulatorId ?? null;
     const res = await this.requestJson<unknown>(LINUX_DAEMON_ROUTES.gameAvailability(game.id));
     if (!res.ok || !isRecord(res.data)) {
       return {
         gameId: game.id,
         existsInCatalog: true,
+        recordType: game.recordType,
+        sourceId: game.sourceId,
+        installState: game.installState,
+        availabilityState: 'unavailable_offline',
         available: false,
         resolvedPath: null,
-        emulatorId: platform?.emulatorId ?? null,
+        emulatorId: fallbackEmulatorId,
         reason: res.ok
           ? 'Respuesta inválida del daemon al comprobar disponibilidad del juego.'
           : res.error,
       };
     }
 
+    const available = res.data.available === true;
     return {
       gameId: game.id,
       existsInCatalog: true,
-      available: res.data.available === true,
+      recordType: game.recordType,
+      sourceId: game.sourceId,
+      installState: available ? 'installed' : game.installState,
+      availabilityState: available ? 'available' : 'missing_files',
+      available,
       resolvedPath: nullableString(res.data.resolvedPath),
-      emulatorId: nullableString(res.data.emulatorId) ?? platform?.emulatorId ?? null,
+      emulatorId: nullableString(res.data.emulatorId) ?? fallbackEmulatorId,
       reason:
         nullableString(res.data.reason) ||
-        (res.data.available === true
+        (available
           ? 'Archivo verificado por el servicio Linux.'
           : 'Archivo de juego no encontrado en la ruta configurada.'),
     };
   }
 
   public async launchGame(request: GameLaunchRequest): Promise<GameLaunchResult> {
-    // 1. Validate game exists in catalog
-    const game = DEMO_GAMES.find((g) => g.id === request.gameId);
-    if (!game) {
-      return {
-        ok: false,
-        launched: false,
-        mode: 'linux',
-        gameId: request.gameId,
-        errorCode: 'GAME_NOT_FOUND',
-        message: 'No se encontró el título solicitado en el catálogo.',
-        missingRequirements: ['Entrada de juego válida en la biblioteca'],
-      };
-    }
-
-    // 2. Validate platform has an assigned emulator
-    const platform = CONSOLES_BY_ID[game.platformId];
-    if (!platform?.emulatorId) {
-      return {
-        ok: false,
-        launched: false,
-        mode: 'linux',
-        gameId: game.id,
-        errorCode: 'EMULATOR_NOT_ASSIGNED',
-        message: `La plataforma ${platform?.shortName || game.platformId} no tiene un emulador asignado.`,
-        missingRequirements: ['Emulador compatible asignado a la plataforma'],
-      };
-    }
-
-    // 3. Validate Linux daemon connection is active
+    // 1. Validate Linux daemon connection is active first
     if (this.connection.status !== 'CONNECTED') {
       return {
         ok: false,
         launched: false,
         mode: 'linux',
-        gameId: game.id,
+        gameId: request.gameId,
         errorCode: 'DAEMON_DISCONNECTED',
         message:
           this.connection.errorMessage ||
@@ -447,25 +613,72 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       };
     }
 
-    // 4. Validate emulator is installed on the Linux host
-    const emulators = await this.getInstalledEmulators();
-    const emuStatus = emulators.find((e) => e.emulatorId === platform.emulatorId);
-    if (!emuStatus || !emuStatus.installed) {
+    // 2. Look up game strictly from real Linux library / registered providers
+    const game = await this.getGameById(request.gameId);
+    if (!game) {
+      return {
+        ok: false,
+        launched: false,
+        mode: 'linux',
+        gameId: request.gameId,
+        errorCode: 'GAME_NOT_FOUND',
+        message: 'No se encontró el título solicitado en la biblioteca real del servicio Linux.',
+        missingRequirements: ['Entrada de juego reportada por el servicio Linux'],
+      };
+    }
+
+    // 3. Never launch DEMO records through Linux runtime
+    if (game.recordType === 'DEMO') {
       return {
         ok: false,
         launched: false,
         mode: 'linux',
         gameId: game.id,
-        errorCode: 'EMULATOR_NOT_INSTALLED',
-        message: `El emulador requerido (${platform.emulatorId}) no está instalado en el sistema Linux.`,
-        missingRequirements: [
-          `Instalar ${platform.emulatorId} (Flatpak o paquete nativo)`,
-          emuStatus?.reason || 'Verificación de binario pendiente',
-        ],
+        errorCode: 'DEMO_RECORD_NOT_LAUNCHABLE',
+        message: 'Las entradas de tipo DEMO nunca se ejecutan en el sistema real.',
+        missingRequirements: ['Registro real verificado por el daemon Linux'],
       };
     }
 
-    // 5. Validate game file availability on the Linux host
+    const platform = CONSOLES_BY_ID[game.platformId];
+    const requiresEmulator = game.sourceId === 'roms-emulator';
+    const expectedEmulatorId = requiresEmulator
+      ? game.emulatorId ?? platform?.emulatorId ?? null
+      : game.emulatorId ?? null;
+
+    // 4. For emulated ROM sources, require assigned and installed emulator
+    if (requiresEmulator && !expectedEmulatorId) {
+      return {
+        ok: false,
+        launched: false,
+        mode: 'linux',
+        gameId: game.id,
+        errorCode: 'EMULATOR_NOT_ASSIGNED',
+        message: `La plataforma ${platform?.shortName || game.platformId} no tiene un emulador asignado.`,
+        missingRequirements: ['Emulador compatible asignado a la plataforma'],
+      };
+    }
+
+    if (requiresEmulator && expectedEmulatorId) {
+      const emulators = await this.getInstalledEmulators();
+      const emuStatus = emulators.find((e) => e.emulatorId === expectedEmulatorId);
+      if (!emuStatus || !emuStatus.installed) {
+        return {
+          ok: false,
+          launched: false,
+          mode: 'linux',
+          gameId: game.id,
+          errorCode: 'EMULATOR_NOT_INSTALLED',
+          message: `El emulador requerido (${expectedEmulatorId}) no está instalado en el sistema Linux.`,
+          missingRequirements: [
+            `Instalar ${expectedEmulatorId} (Flatpak o paquete nativo)`,
+            emuStatus?.reason || 'Verificación de binario pendiente',
+          ],
+        };
+      }
+    }
+
+    // 5. Validate game file / launcher target availability on the Linux host
     const availability = await this.checkGameAvailability(game.id);
     if (!availability.available) {
       return {
@@ -476,8 +689,8 @@ export class LinuxPlatformAdapter implements EvoPlatform {
         errorCode: 'GAME_UNAVAILABLE',
         message: availability.reason,
         missingRequirements: [
-          `Archivo de juego válido para ${game.title}`,
-          'Ruta de biblioteca configurada y accesible en Linux',
+          `Archivo o instalación verificada para ${game.title}`,
+          'Ruta de biblioteca accesible en Linux',
         ],
       };
     }
@@ -489,8 +702,9 @@ export class LinuxPlatformAdapter implements EvoPlatform {
         method: 'POST',
         body: JSON.stringify({
           gameId: game.id,
-          emulatorId: platform.emulatorId,
-          resolvedPath: availability.resolvedPath,
+          sourceId: game.sourceId,
+          emulatorId: expectedEmulatorId,
+          resolvedPath: availability.resolvedPath ?? game.executablePath ?? null,
           fullscreen: request.fullscreen ?? true,
           profileOverride: request.profileOverride ?? null,
         }),
@@ -527,7 +741,8 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       launched: true,
       mode: 'linux',
       gameId: game.id,
-      emulatorId: nullableString(res.data.emulatorId) ?? platform.emulatorId,
+      sourceId: game.sourceId,
+      emulatorId: nullableString(res.data.emulatorId) ?? expectedEmulatorId,
       command: nullableString(res.data.command) ?? game.plannedCommand,
       pid: nullableNumber(res.data.pid),
       startedAtIso: nullableString(res.data.startedAtIso) ?? new Date().toISOString(),

@@ -8,7 +8,6 @@ import {
   SectionId,
 } from './types/evo';
 import { PerformanceProfileResult } from './types/platform';
-import { DEMO_GAMES } from './data/games';
 import { I18N } from './data/i18n';
 import { clearPersistedState, loadPersistedState, savePersistedState } from './services/storage';
 import { playUiSound } from './services/sound';
@@ -313,11 +312,12 @@ export default function App() {
         recentGameIds: [gameId, ...prev.recentGameIds.filter((id) => id !== gameId)].slice(0, 12),
         lastPlayedMap: { ...prev.lastPlayedMap, [gameId]: nowIso },
       }));
+      const targetLabel = result.emulatorId ?? result.sourceId;
       pushNotification(
         state.settings.language === 'es' ? 'Lanzamiento confirmado' : 'Launch confirmed',
         state.settings.language === 'es'
-          ? `${result.emulatorId} iniciado correctamente.`
-          : `${result.emulatorId} started successfully.`,
+          ? `${targetLabel} iniciado correctamente.`
+          : `${targetLabel} started successfully.`,
         'info'
       );
     } else {
@@ -439,7 +439,7 @@ export default function App() {
         <main className="flex-1 min-w-0">
           {activeSection === 'home' && (
             <HomeView
-              games={DEMO_GAMES}
+              games={platform.games}
               recentIds={state.recentGameIds}
               favoriteIds={state.favoriteIds}
               playTimes={state.playTimes}
@@ -462,7 +462,7 @@ export default function App() {
 
           {activeSection === 'library' && (
             <LibraryView
-              games={DEMO_GAMES}
+              games={platform.games}
               favoriteIds={state.favoriteIds}
               recentIds={state.recentGameIds}
               playTimes={state.playTimes}
@@ -479,7 +479,7 @@ export default function App() {
 
           {activeSection === 'consoles' && (
             <ConsolesView
-              games={DEMO_GAMES}
+              games={platform.games}
               emulatorStatuses={platform.emulatorStatuses}
               language={state.settings.language}
               dict={dict}
@@ -501,10 +501,16 @@ export default function App() {
 
           {activeSection === 'pc-games' && (
             <PcGamesView
+              games={platform.games}
+              gameSources={platform.gameSources}
+              favoriteIds={state.favoriteIds}
+              libraryError={platform.libraryError}
               language={state.settings.language}
               dict={dict}
               libraryRootPath={state.settings.libraryRootPath}
               connection={platform.connection}
+              onOpenGame={handleOpenGame}
+              onToggleFavorite={handleToggleFavorite}
               onConfigurePaths={handleOpenLibraryPaths}
               onCheckConnection={handleOpenSystem}
             />
@@ -524,7 +530,7 @@ export default function App() {
 
           {activeSection === 'captures' && (
             <CapturesView
-              games={DEMO_GAMES}
+              games={platform.games}
               recentIds={state.recentGameIds}
               playTimes={state.playTimes}
               lastPlayedMap={state.lastPlayedMap}
