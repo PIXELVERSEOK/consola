@@ -1051,21 +1051,34 @@ async function main(): Promise<void> {
     }
   });
 
-  // 14. Phase 2.2: Strict Node.js semantic version boundary tests in daemon/install.sh
-  await runTest('install.sh enforces exact Node.js >= 20.19.0 semver boundaries', () => {
+  // 14. Phase 2.2: Strict stable Node.js semantic version boundary tests in daemon/install.sh
+  await runTest('install.sh enforces exact stable Node.js >= 20.19.0 and rejects prerelease/malformed versions', () => {
     if (process.platform === 'win32') return;
     const cases: Array<{ version: string; shouldPass: boolean }> = [
+      // Below minimum
       { version: 'v20.0.0', shouldPass: false },
       { version: 'v20.18.0', shouldPass: false },
       { version: 'v20.18.9', shouldPass: false },
+      // Prerelease suffixes must be rejected
+      { version: 'v20.19.0-rc.1', shouldPass: false },
+      { version: 'v20.19.0-beta.1', shouldPass: false },
+      { version: 'v22.0.0-rc.2', shouldPass: false },
+      // Malformed / incomplete strings must be rejected
+      { version: 'v20.19', shouldPass: false },
+      { version: 'v20.19.0.1', shouldPass: false },
+      { version: 'not-a-version', shouldPass: false },
+      { version: '', shouldPass: false },
+      // Valid stable versions >= 20.19.0
       { version: 'v20.19.0', shouldPass: true },
+      { version: 'v20.20.0', shouldPass: true },
       { version: 'v21.7.3', shouldPass: true },
       { version: 'v22.14.0', shouldPass: true },
       { version: 'v24.0.0', shouldPass: true },
     ];
 
     for (const tc of cases) {
-      const tmp = makeTempDir(`nodever-${tc.version}`);
+      const safeLabel = tc.version ? tc.version.replace(/[^a-zA-Z0-9.-]/g, '_') : 'empty';
+      const tmp = makeTempDir(`nodever-${safeLabel}`);
       try {
         const fakeBin = path.join(tmp, 'bin');
         const xdgData = path.join(tmp, 'data');
@@ -1095,10 +1108,15 @@ async function main(): Promise<void> {
           stderr = typeof e.stderr === 'string' ? e.stderr : e.stderr?.toString('utf8') || '';
         }
 
-        assert.equal(ok, tc.shouldPass, `Expected ${tc.version} shouldPass=${tc.shouldPass}, got ok=${ok}, stderr=${stderr}`);
+        assert.equal(ok, tc.shouldPass, `Expected "${tc.version}" shouldPass=${tc.shouldPass}, got ok=${ok}, stderr=${stderr}`);
         if (!tc.shouldPass) {
-          assert.ok(stderr.includes('20.19.0'), `Expected minimum version in error for ${tc.version}: ${stderr}`);
-          assert.ok(stderr.includes(tc.version.replace(/^v/, '')), `Expected detected version in error for ${tc.version}: ${stderr}`);
+          assert.ok(stderr.includes('20.19.0'), `Expected minimum version in error for "${tc.version}": ${stderr}`);
+          if (tc.version) {
+            assert.ok(
+              stderr.includes(tc.version.replace(/^v/, '')),
+              `Expected detected version in error for "${tc.version}": ${stderr}`
+            );
+          }
         }
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });

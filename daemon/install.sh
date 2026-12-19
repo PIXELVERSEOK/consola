@@ -30,18 +30,15 @@ NODE_BIN="$(command -v node)"
 NODE_VERSION_RAW="$("$NODE_BIN" -v 2>/dev/null || true)"
 NODE_VERSION="${NODE_VERSION_RAW#v}"
 
-# Strict semantic version comparison: require >= 20.19.0 (reject 20.0.0 .. 20.18.x and < 20)
-if ! IFS='.' read -r NODE_MAJOR NODE_MINOR NODE_PATCH <<< "${NODE_VERSION%%-*}"; then
-  echo "[EVO] ERROR: No se pudo interpretar la versión de Node.js detectada: '$NODE_VERSION_RAW'. Requisito mínimo: $MIN_NODE_VERSION." >&2
+# Require a strictly stable X.Y.Z version >= 20.19.0 (reject prerelease suffixes like -rc.1/-beta.1 and malformed strings)
+if ! [[ "$NODE_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+  echo "[EVO] ERROR: Versión de Node.js no estable o inválida detectada: '$NODE_VERSION_RAW'. Se requiere una versión estable >= v$MIN_NODE_VERSION (no se admiten prerelease)." >&2
   exit 1
 fi
 
-if ! [[ "${NODE_MAJOR:-}" =~ ^[0-9]+$ && "${NODE_MINOR:-}" =~ ^[0-9]+$ && "${NODE_PATCH:-0}" =~ ^[0-9]+$ ]]; then
-  echo "[EVO] ERROR: Versión de Node.js inválida detectada: '$NODE_VERSION_RAW'. Requisito mínimo: $MIN_NODE_VERSION." >&2
-  exit 1
-fi
-
-NODE_PATCH="${NODE_PATCH:-0}"
+NODE_MAJOR="${BASH_REMATCH[1]}"
+NODE_MINOR="${BASH_REMATCH[2]}"
+NODE_PATCH="${BASH_REMATCH[3]}"
 REQ_MAJOR=20
 REQ_MINOR=19
 REQ_PATCH=0
@@ -58,7 +55,7 @@ elif [ "$NODE_MAJOR" -eq "$REQ_MAJOR" ]; then
 fi
 
 if [ "$VERSION_OK" -ne 1 ]; then
-  echo "[EVO] ERROR: Node.js v$NODE_VERSION detectado. Se requiere Node.js >= v$MIN_NODE_VERSION." >&2
+  echo "[EVO] ERROR: Node.js v$NODE_VERSION detectado. Se requiere una versión estable >= v$MIN_NODE_VERSION." >&2
   exit 1
 fi
 
