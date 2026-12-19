@@ -3,7 +3,9 @@ export type SectionId =
   | 'library'
   | 'consoles'
   | 'emulators'
+  | 'pc-games'
   | 'performance'
+  | 'captures'
   | 'settings';
 
 export type Language = 'es' | 'en';
@@ -47,6 +49,8 @@ export type CoverArtVariant =
   | 'strata'
   | 'vector';
 
+export type GameVerificationStatus = 'REAL' | 'DEMO' | 'UNVERIFIED';
+
 export interface GameItem {
   id: string;
   title: string;
@@ -56,11 +60,10 @@ export interface GameItem {
   developer: string;
   summaryEs: string;
   summaryEn: string;
-  coverImage?: string;
-  heroImage?: string;
   coverVariant: CoverArtVariant;
   coverAccent: string;
-  isDemoData: true;
+  verificationStatus: GameVerificationStatus;
+  isDemoData: boolean;
   installedDemo: boolean;
   estimatedSizeGb: number;
   playTimeMinutes: number;
@@ -128,6 +131,9 @@ export interface EvoSettings {
   autoCheckUpdates: boolean;
   platformMode: 'demo' | 'linux';
   linuxServiceUrl: string;
+  profileName: string;
+  quickMenuKey: 'F1' | 'F2' | 'm' | 'Backquote';
+  sidebarCollapsed: boolean;
 }
 
 export interface BrowserHardwareProbe {

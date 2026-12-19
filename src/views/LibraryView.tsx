@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Heart, LayoutGrid, Rows3, Search, X } from 'lucide-react';
-import { GameItem } from '../types/evo';
+import { GameItem, GameVerificationStatus, Language } from '../types/evo';
 import { CONSOLES, CONSOLES_BY_ID } from '../data/consoles';
 import { Dictionary } from '../data/i18n';
+import { getGameVerificationStatus } from '../services/mediaResolver';
 import { GameCover } from '../components/GameCover';
 
 interface LibraryViewProps {
@@ -13,6 +14,7 @@ interface LibraryViewProps {
   initialPlatformFilter: string;
   hideUninstalledDemo: boolean;
   showDemoMarkers: boolean;
+  language: Language;
   dict: Dictionary;
   onPlatformFilterChange: (platformId: string) => void;
   onOpenGame: (game: GameItem) => void;
@@ -22,6 +24,7 @@ interface LibraryViewProps {
 type LibraryTab = 'all' | 'favorites' | 'recent';
 type SortMode = 'recent' | 'alpha' | 'year' | 'time';
 type DensityMode = 'poster' | 'list';
+type VerificationFilter = 'all' | GameVerificationStatus;
 
 export function LibraryView({
   games,
@@ -31,6 +34,7 @@ export function LibraryView({
   initialPlatformFilter,
   hideUninstalledDemo,
   showDemoMarkers,
+  language,
   dict,
   onPlatformFilterChange,
   onOpenGame,
@@ -40,6 +44,19 @@ export function LibraryView({
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('recent');
   const [density, setDensity] = useState<DensityMode>('poster');
+  const [verificationFilter, setVerificationFilter] = useState<VerificationFilter>('all');
+
+  const classificationCounts = useMemo(() => {
+    const counts: Record<GameVerificationStatus, number> = {
+      REAL: 0,
+      DEMO: 0,
+      UNVERIFIED: 0,
+    };
+    for (const game of games) {
+      counts[getGameVerificationStatus(game)] += 1;
+    }
+    return counts;
+  }, [games]);
 
   const availablePlatforms = useMemo(() => {
     const ids = new Set(games.map((g) => g.platformId));
@@ -53,9 +70,12 @@ export function LibraryView({
       if (tab === 'favorites' && !favoriteIds.includes(game.id)) return false;
       if (tab === 'recent' && !recentIds.includes(game.id)) return false;
       if (initialPlatformFilter !== 'all' && game.platformId !== initialPlatformFilter) return false;
+      if (verificationFilter !== 'all' && getGameVerificationStatus(game) !== verificationFilter) {
+        return false;
+      }
       if (q) {
-        const platformName = CONSOLES_BY_ID[game.platformId]?.name.toLowerCase() || '';
-        const haystack = `${game.title} ${game.genre} ${platformName} ${game.platformId}`.toLowerCase();
+        const platform = CONSOLES_BY_ID[game.platformId];
+        const haystack = `${game.title} ${game.genre} ${platform?.name || ''} ${platform?.familyLabel || ''} ${game.platformId}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
@@ -81,32 +101,49 @@ export function LibraryView({
       });
     }
     return sorted;
-  }, [games, favoriteIds, recentIds, playTimes, tab, initialPlatformFilter, searchQuery, sortMode, hideUninstalledDemo]);
+  }, [games, favoriteIds, recentIds, playTimes, tab, initialPlatformFilter, verificationFilter, searchQuery, sortMode, hideUninstalledDemo]);
 
   const resetFilters = () => {
     setTab('all');
     setSearchQuery('');
     setSortMode('recent');
+    setVerificationFilter('all');
     onPlatformFilterChange('all');
   };
 
   return (
     <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[1640px] space-y-8 px-5 py-10 sm:px-8 lg:px-14">
-        {/* Clean open header */}
+      <div className="mx-auto max-w-[2040px] space-y-8 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
+        {/* Clean open header with honest classification summary */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
               {dict.library.title}
             </h1>
-            <p className="mt-2 max-w-2xl text-sm text-[#8C93A3]">
+            <p className="mt-2 max-w-2xl text-sm text-[#9CA3AF]">
               {dict.library.subtitle}
               {showDemoMarkers ? ` · ${dict.library.demoBanner}` : ''}
+            </p>
+            <p className="font-mono-tabular mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#9CA3AF]">
+              <span>
+                {dict.verification.REAL}:{' '}
+                <strong className="text-[#0EA5FF]">{classificationCounts.REAL}</strong>
+              </span>
+              <span aria-hidden="true" className="text-white/20">·</span>
+              <span>
+                {dict.verification.DEMO}:{' '}
+                <strong className="text-[#F5E100]">{classificationCounts.DEMO}</strong>
+              </span>
+              <span aria-hidden="true" className="text-white/20">·</span>
+              <span>
+                {dict.verification.UNVERIFIED}:{' '}
+                <strong className="text-[#E5E7EB]">{classificationCounts.UNVERIFIED}</strong>
+              </span>
             </p>
           </div>
           <span className="font-display text-3xl font-bold text-[#F5E100] tabular-nums">
             {filteredGames.length}
-            <span className="text-xl text-[#6E7687]"> / {games.length}</span>
+            <span className="text-xl text-[#8C93A3]"> / {games.length}</span>
           </span>
         </div>
 
@@ -144,7 +181,7 @@ export function LibraryView({
             <div className="flex flex-1 flex-wrap items-center gap-3 lg:justify-end">
               <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
                 <Search
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#6E7687]"
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#8C93A3]"
                   aria-hidden="true"
                 />
                 <input
@@ -152,19 +189,31 @@ export function LibraryView({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={dict.library.searchPlaceholder}
-                  className="h-10 w-full bg-[#0C0E13] pr-8 pl-9 text-sm text-[#F4F4F6] placeholder-[#6E7687] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+                  className="h-10 w-full bg-[#0C0E13] pr-8 pl-9 text-sm text-[#F4F4F6] placeholder-[#8C93A3] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear search"
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#6E7687] hover:text-[#F4F4F6]"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#8C93A3] hover:text-[#F4F4F6]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
+
+              <select
+                value={verificationFilter}
+                onChange={(e) => setVerificationFilter(e.target.value as VerificationFilter)}
+                aria-label={dict.verification.filterAll}
+                className="h-10 bg-[#0C0E13] px-3.5 text-xs font-medium text-[#F4F4F6] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+              >
+                <option value="all">{dict.verification.filterAll}</option>
+                <option value="REAL">{dict.verification.REAL}</option>
+                <option value="DEMO">{dict.verification.DEMO}</option>
+                <option value="UNVERIFIED">{dict.verification.UNVERIFIED}</option>
+              </select>
 
               <select
                 value={sortMode}
@@ -268,16 +317,22 @@ export function LibraryView({
                   <div className="relative">
                     <button
                       type="button"
+                      data-game-id={game.id}
                       onClick={() => onOpenGame(game)}
                       className="evo-tile block w-full overflow-hidden text-left shadow-[0_14px_34px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.07] hover:ring-[#F5E100]"
                     >
-                      <GameCover game={game} className="aspect-[3/4] w-full" />
+                      <GameCover
+                        game={game}
+                        language={language}
+                        showClassification={showDemoMarkers}
+                        className="aspect-[3/4] w-full"
+                      />
                     </button>
                     <button
                       type="button"
                       onClick={() => onToggleFavorite(game.id)}
                       aria-label={isFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd}
-                      className={`absolute top-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-[#070709]/75 backdrop-blur-sm transition-all ${
+                      className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-[#070709]/80 backdrop-blur-sm transition-all ${
                         isFav
                           ? 'text-[#F5E100] ring-1 ring-[#F5E100]/60'
                           : 'text-[#C9CED8] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#F4F4F6]'
@@ -291,16 +346,16 @@ export function LibraryView({
                     <h3 className="truncate text-sm font-semibold text-[#F4F4F6] group-hover:text-[#F5E100] transition-colors">
                       {game.title}
                     </h3>
-                    <span className="font-mono-tabular shrink-0 text-[11px] font-medium text-[#0EA5FF]">
+                    <span className="font-mono-tabular shrink-0 text-xs font-medium text-[#0EA5FF]">
                       {platform?.shortName}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-[#6E7687]">
+                  <p className="mt-0.5 text-xs text-[#8C93A3]">
                     {game.genre} · <span className="tabular-nums">{game.year}</span>
                     {mins > 0 && (
                       <>
                         {' · '}
-                        <span className="font-mono-tabular text-[#8C93A3]">
+                        <span className="font-mono-tabular text-[#9CA3AF]">
                           {(mins / 60).toFixed(1)}h
                         </span>
                       </>
@@ -323,22 +378,43 @@ export function LibraryView({
                 >
                   <button
                     type="button"
+                    data-game-id={game.id}
                     onClick={() => onOpenGame(game)}
                     className="flex min-w-0 flex-1 items-center gap-5 text-left"
                   >
-                    <GameCover game={game} className="h-16 w-12 shrink-0" />
+                    <GameCover
+                      game={game}
+                      role="thumb"
+                      language={language}
+                      showFamilyEdge={false}
+                      className="h-16 w-12 shrink-0"
+                    />
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6] group-hover:text-[#F5E100] transition-colors">
-                        {game.title}
-                      </h3>
+                      <div className="flex items-baseline gap-2.5">
+                        <h3 className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6] group-hover:text-[#F5E100] transition-colors">
+                          {game.title}
+                        </h3>
+                        <span
+                          className={`font-mono-tabular shrink-0 text-[10px] font-bold tracking-[0.08em] ${
+                            getGameVerificationStatus(game) === 'REAL'
+                              ? 'text-[#0EA5FF]'
+                              : getGameVerificationStatus(game) === 'DEMO'
+                              ? 'text-[#F5E100]'
+                              : 'text-[#D1D5DB]'
+                          }`}
+                        >
+                          {dict.verification[getGameVerificationStatus(game)]}
+                        </span>
+                      </div>
                       <p className="mt-0.5 truncate text-xs text-[#8C93A3]">
-                        {platform?.name} · {game.genre} · <span className="tabular-nums">{game.year}</span>
+                        {platform?.name} · {platform?.familyLabel} · {game.genre} ·{' '}
+                        <span className="tabular-nums">{game.year}</span>
                       </p>
                     </div>
                     <span className="font-mono-tabular hidden text-xs text-[#0EA5FF] sm:inline">
                       {mins > 0 ? `${(mins / 60).toFixed(1)} h` : '—'}
                     </span>
-                    <span className="font-mono-tabular hidden text-xs text-[#6E7687] md:inline">
+                    <span className="font-mono-tabular hidden text-xs text-[#9CA3AF] md:inline">
                       {game.estimatedSizeGb} GB
                     </span>
                   </button>
@@ -346,10 +422,10 @@ export function LibraryView({
                     type="button"
                     onClick={() => onToggleFavorite(game.id)}
                     aria-label={isFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd}
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
                       isFav
-                        ? 'text-[#F5E100] bg-[#F5E100]/12'
-                        : 'text-[#6E7687] hover:bg-white/[0.06] hover:text-[#F4F4F6]'
+                        ? 'text-[#F5E100] bg-[#F5E100]/14'
+                        : 'text-[#8C93A3] hover:bg-white/[0.06] hover:text-[#F4F4F6]'
                     }`}
                   >
                     <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} aria-hidden="true" />

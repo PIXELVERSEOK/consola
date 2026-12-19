@@ -4,15 +4,60 @@ export interface Dictionary {
   nav: Record<SectionId, string>;
   motto: string;
   demoNoticeShort: string;
+  sidebar: {
+    collapse: string;
+    expand: string;
+    quickMenu: string;
+    mainGroup: string;
+    systemGroup: string;
+    groups: {
+      home: string;
+      play: string;
+      manage: string;
+      system: string;
+    };
+  };
+  topbar: {
+    notifications: string;
+    noNotifications: string;
+    markAllRead: string;
+    fullscreenEnter: string;
+    fullscreenExit: string;
+    profile: string;
+    quickMenu: string;
+  };
+  quickMenu: {
+    title: string;
+    subtitle: string;
+    goHome: string;
+    currentGame: string;
+    noActiveGame: string;
+    connectionState: string;
+    performanceProfile: string;
+    profileNoteDemo: string;
+    profileNoteLinux: string;
+    quickSettings: string;
+    fullscreen: string;
+    sounds: string;
+    language: string;
+    scale: string;
+    close: string;
+    openSettings: string;
+    hotkeyLabel: string;
+  };
   home: {
     resume: string;
     exploreLibrary: string;
+    continuePlaying: string;
     recentGames: string;
     favoriteGames: string;
     quickConsoles: string;
+    recentEmulators: string;
+    recentActivity: string;
     systemStatus: string;
     noFavorites: string;
     addFavoritesHint: string;
+    noActivity: string;
     viewAll: string;
     profileLabel: string;
     controllerLabel: string;
@@ -21,6 +66,23 @@ export interface Dictionary {
     emulatorsLabel: string;
     emulatorsValue: string;
     hoursPlayed: string;
+    lastPlayed: string;
+    featuredLabel: string;
+    openLibrary: string;
+    openQuickMenu: string;
+    quickAccess: string;
+    pcGamesAccessDesc: string;
+    libraryAccessDesc: string;
+    consolesAccessDesc: string;
+    typographicSleeveLabel: string;
+  };
+  verification: {
+    REAL: string;
+    DEMO: string;
+    UNVERIFIED: string;
+    filterAll: string;
+    noneRealNotice: string;
+    noOfficialCoverNote: string;
   };
   library: {
     title: string;
@@ -74,6 +136,37 @@ export interface Dictionary {
     platforms: string;
     integration: string;
     noteNotInstalled: string;
+  };
+  pcGames: {
+    title: string;
+    subtitle: string;
+    honestyBanner: string;
+    sourcesTitle: string;
+    libraryTitle: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    configurePaths: string;
+    checkConnection: string;
+    pendingIntegration: string;
+    supportedSources: string;
+    launchNote: string;
+  };
+  captures: {
+    title: string;
+    subtitle: string;
+    honestyBanner: string;
+    tabCaptures: string;
+    tabSaves: string;
+    emptyCapturesTitle: string;
+    emptyCapturesDesc: string;
+    savesHeader: string;
+    savesPathLabel: string;
+    slotLabel: string;
+    emptySlot: string;
+    lastRecord: string;
+    openGame: string;
+    configureSaves: string;
+    pendingDaemon: string;
   };
   performance: {
     title: string;
@@ -148,6 +241,8 @@ export interface Dictionary {
     select: string;
     back: string;
     switchTab: string;
+    favorite: string;
+    quickMenu: string;
     keyboard: string;
     gamepadConnected: string;
     noGamepad: string;
@@ -158,34 +253,98 @@ export const I18N: Record<Language, Dictionary> = {
   es: {
     nav: {
       home: 'HOME',
-      library: 'LIBRARY',
-      consoles: 'CONSOLES',
-      emulators: 'EMULATORS',
-      performance: 'PERFORMANCE',
-      settings: 'SETTINGS',
+      library: 'MI BIBLIOTECA',
+      consoles: 'CONSOLAS',
+      emulators: 'EMULADORES',
+      'pc-games': 'JUEGOS DE PC',
+      performance: 'RENDIMIENTO',
+      captures: 'CAPTURAS Y PARTIDAS',
+      settings: 'CONFIGURACIÓN',
     },
     motto: 'PLAY EVERYTHING. ONE SYSTEM.',
     demoNoticeShort: 'Entorno de demostración · Sin emulación local conectada',
+    sidebar: {
+      collapse: 'Contraer menú',
+      expand: 'Expandir menú',
+      quickMenu: 'Menú rápido',
+      mainGroup: 'Catálogo',
+      systemGroup: 'Sistema',
+      groups: {
+        home: 'INICIO',
+        play: 'JUGAR',
+        manage: 'GESTIONAR',
+        system: 'SISTEMA',
+      },
+    },
+    topbar: {
+      notifications: 'Notificaciones',
+      noNotifications: 'Sin avisos pendientes.',
+      markAllRead: 'Marcar leídas',
+      fullscreenEnter: 'Pantalla completa',
+      fullscreenExit: 'Salir de pantalla completa',
+      profile: 'Perfil',
+      quickMenu: 'Menú rápido',
+    },
+    quickMenu: {
+      title: 'MENÚ RÁPIDO EVO',
+      subtitle: 'Acceso inmediato del sistema sin perder tu contexto.',
+      goHome: 'Volver a HOME',
+      currentGame: 'Juego seleccionado',
+      noActiveGame: 'Ningún juego abierto en esta sesión',
+      connectionState: 'Estado de conexión',
+      performanceProfile: 'Perfil de rendimiento',
+      profileNoteDemo: 'En modo DEMO solo se guarda tu preferencia local; no modifica hardware real.',
+      profileNoteLinux: 'Se envía al daemon Linux únicamente si la conexión está activa.',
+      quickSettings: 'Ajustes rápidos',
+      fullscreen: 'Pantalla completa',
+      sounds: 'Sonidos de interfaz',
+      language: 'Idioma',
+      scale: 'Escala TV',
+      close: 'Cerrar y volver',
+      openSettings: 'Abrir configuración',
+      hotkeyLabel: 'Tecla',
+    },
     home: {
       resume: 'Abrir ficha',
       exploreLibrary: 'Explorar biblioteca',
+      continuePlaying: 'Continuar jugando',
       recentGames: 'Juegos recientes',
       favoriteGames: 'Favoritos',
       quickConsoles: 'Acceso rápido a consolas',
+      recentEmulators: 'Últimos emuladores utilizados',
+      recentActivity: 'Actividad reciente',
       systemStatus: 'Estado del sistema',
       noFavorites: 'Aún no hay juegos marcados como favoritos.',
-      addFavoritesHint: 'Abre cualquier título y añádelo a favoritos para fijarlo aquí.',
+      addFavoritesHint: 'Abre cualquier título o pulsa X para fijarlo aquí.',
+      noActivity: 'Aún no hay actividad registrada en esta sesión.',
       viewAll: 'Ver todo',
       profileLabel: 'Perfil activo',
       controllerLabel: 'Entrada detectada',
-      environmentLabel: 'Entorno',
+      environmentLabel: 'Conexión',
       environmentValue: 'Demo web · API Linux pendiente',
       emulatorsLabel: 'Emuladores',
       emulatorsValue: '0 instalados (registro listo)',
       hoursPlayed: 'jugadas',
+      lastPlayed: 'Última vez',
+      featuredLabel: 'Destacado principal',
+      openLibrary: 'Biblioteca completa',
+      openQuickMenu: 'Menú rápido',
+      quickAccess: 'Accesos rápidos',
+      pcGamesAccessDesc: 'Nativos Linux, Proton y lanzadores',
+      libraryAccessDesc: 'Explorar, filtrar y ordenar catálogo',
+      consolesAccessDesc: 'Explorar fabricantes y generaciones',
+      typographicSleeveLabel: 'Portada tipográfica · Sin arte oficial verificado',
+    },
+    verification: {
+      REAL: 'REAL',
+      DEMO: 'DEMO',
+      UNVERIFIED: 'NO VERIFICADO',
+      filterAll: 'Todas las clases',
+      noneRealNotice: '0 juegos comerciales reales escaneados · Las 12 entradas mostradas son títulos ficticios de demostración.',
+      noOfficialCoverNote: 'Sin carátula oficial verificada',
     },
     library: {
-      title: 'Biblioteca',
+      title: 'Mi biblioteca',
       subtitle: 'Catálogo general multiplataforma con búsqueda, filtros y favoritos persistentes.',
       searchPlaceholder: 'Buscar por título, género o consola…',
       tabAll: 'Todos',
@@ -199,7 +358,7 @@ export const I18N: Record<Language, Dictionary> = {
       emptyTitle: 'Sin coincidencias',
       emptyDesc: 'No hay títulos que coincidan con el filtro actual.',
       resetFilters: 'Restablecer filtros',
-      demoBanner: 'Datos de ejemplo claramente identificados para demostración. Ninguna ROM o BIOS está incluida.',
+      demoBanner: 'Entradas demo con portada tipográfica · Ninguna ROM, BIOS ni carátula ficticia presentada como oficial.',
     },
     consoles: {
       title: 'Consolas',
@@ -243,6 +402,41 @@ export const I18N: Record<Language, Dictionary> = {
       platforms: 'Plataformas',
       integration: 'Integración prevista',
       noteNotInstalled: 'Este perfil se aplicará cuando el servicio local de EVO en Linux detecte el binario instalado.',
+    },
+    pcGames: {
+      title: 'Juegos de PC',
+      subtitle: 'Sección preparada para títulos nativos de Linux, Proton y lanzadores compatibles.',
+      honestyBanner:
+        'No hay títulos de PC detectados ni integrados todavía. En modo DEMO no se inventan instalaciones de Steam, Lutris o Heroic; el escaneo local requiere el servicio Linux de EVO.',
+      sourcesTitle: 'Orígenes previstos en Linux',
+      libraryTitle: 'Biblioteca PC detectada',
+      emptyTitle: 'Sin juegos de PC indexados',
+      emptyDesc:
+        'Conecta el servicio local de EVO en Fedora Atomic / Bazzite o define tu carpeta raíz para detectar ejecutables y accesos directos cuando el daemon esté disponible.',
+      configurePaths: 'Configurar rutas',
+      checkConnection: 'Revisar conexión Linux',
+      pendingIntegration: 'Integración pendiente',
+      supportedSources: 'Capas compatibles planificadas',
+      launchNote: 'Sin ejecución nativa en navegador.',
+    },
+    captures: {
+      title: 'Capturas y partidas',
+      subtitle: 'Galería multimedia y registro de partidas guardadas con estado real del entorno.',
+      honestyBanner:
+        'Las capturas de pantalla y el respaldo físico de partidas requieren acceso al sistema de archivos mediante el daemon Linux de EVO. No se muestran imágenes falsas ni archivos inexistentes.',
+      tabCaptures: 'Capturas',
+      tabSaves: 'Partidas guardadas',
+      emptyCapturesTitle: 'Aún no hay capturas locales',
+      emptyCapturesDesc:
+        'Cuando el servicio Linux de EVO esté activo, las capturas tomadas durante el juego aparecerán aquí organizadas por título y fecha.',
+      savesHeader: 'Estado de ranuras por título',
+      savesPathLabel: 'Directorio configurado',
+      slotLabel: 'Ranura',
+      emptySlot: 'Sin archivo verificado',
+      lastRecord: 'Último registro local',
+      openGame: 'Abrir ficha',
+      configureSaves: 'Configurar ruta de partidas',
+      pendingDaemon: 'Requiere daemon Linux',
     },
     performance: {
       title: 'Rendimiento',
@@ -315,9 +509,11 @@ export const I18N: Record<Language, Dictionary> = {
     },
     controls: {
       navigate: 'Navegar',
-      select: 'Abrir',
+      select: 'Aceptar',
       back: 'Volver',
       switchTab: 'Sección',
+      favorite: 'Favorito',
+      quickMenu: 'Menú rápido',
       keyboard: 'Teclado y ratón',
       gamepadConnected: 'Mando detectado',
       noGamepad: 'Sin mando conectado',
@@ -326,34 +522,98 @@ export const I18N: Record<Language, Dictionary> = {
   en: {
     nav: {
       home: 'HOME',
-      library: 'LIBRARY',
+      library: 'MY LIBRARY',
       consoles: 'CONSOLES',
       emulators: 'EMULATORS',
+      'pc-games': 'PC GAMES',
       performance: 'PERFORMANCE',
+      captures: 'CAPTURES & SAVES',
       settings: 'SETTINGS',
     },
     motto: 'PLAY EVERYTHING. ONE SYSTEM.',
     demoNoticeShort: 'Demo environment · No local emulation daemon connected',
+    sidebar: {
+      collapse: 'Collapse menu',
+      expand: 'Expand menu',
+      quickMenu: 'Quick menu',
+      mainGroup: 'Catalog',
+      systemGroup: 'System',
+      groups: {
+        home: 'HOME',
+        play: 'PLAY',
+        manage: 'MANAGE',
+        system: 'SYSTEM',
+      },
+    },
+    topbar: {
+      notifications: 'Notifications',
+      noNotifications: 'No pending notices.',
+      markAllRead: 'Mark all read',
+      fullscreenEnter: 'Fullscreen',
+      fullscreenExit: 'Exit fullscreen',
+      profile: 'Profile',
+      quickMenu: 'Quick menu',
+    },
+    quickMenu: {
+      title: 'EVO QUICK MENU',
+      subtitle: 'Instant system access without losing your place.',
+      goHome: 'Return to HOME',
+      currentGame: 'Selected game',
+      noActiveGame: 'No game open in this session',
+      connectionState: 'Connection state',
+      performanceProfile: 'Performance profile',
+      profileNoteDemo: 'In DEMO mode this only saves your local preference; no real hardware is modified.',
+      profileNoteLinux: 'Sent to the Linux daemon only when actively connected.',
+      quickSettings: 'Quick settings',
+      fullscreen: 'Fullscreen',
+      sounds: 'UI sounds',
+      language: 'Language',
+      scale: 'TV scale',
+      close: 'Close and return',
+      openSettings: 'Open settings',
+      hotkeyLabel: 'Key',
+    },
     home: {
       resume: 'Open details',
       exploreLibrary: 'Explore library',
+      continuePlaying: 'Continue playing',
       recentGames: 'Recent games',
       favoriteGames: 'Favorites',
       quickConsoles: 'Quick console access',
+      recentEmulators: 'Recently used emulators',
+      recentActivity: 'Recent activity',
       systemStatus: 'System status',
       noFavorites: 'No favorite games pinned yet.',
-      addFavoritesHint: 'Open any title and add it to favorites to pin it here.',
+      addFavoritesHint: 'Open any title or press X to pin it here.',
+      noActivity: 'No activity recorded in this session yet.',
       viewAll: 'View all',
       profileLabel: 'Active profile',
       controllerLabel: 'Detected input',
-      environmentLabel: 'Environment',
+      environmentLabel: 'Connection',
       environmentValue: 'Web demo · Linux API pending',
       emulatorsLabel: 'Emulators',
       emulatorsValue: '0 installed (registry ready)',
       hoursPlayed: 'played',
+      lastPlayed: 'Last played',
+      featuredLabel: 'Featured spotlight',
+      openLibrary: 'Full library',
+      openQuickMenu: 'Quick menu',
+      quickAccess: 'Quick access',
+      pcGamesAccessDesc: 'Linux native, Proton, and launchers',
+      libraryAccessDesc: 'Browse, filter, and sort catalog',
+      consolesAccessDesc: 'Explore makers and generations',
+      typographicSleeveLabel: 'Typographic sleeve · No verified official artwork',
+    },
+    verification: {
+      REAL: 'REAL',
+      DEMO: 'DEMO',
+      UNVERIFIED: 'UNVERIFIED',
+      filterAll: 'All classifications',
+      noneRealNotice: '0 real commercial games scanned · All 12 entries shown are fictional demo titles.',
+      noOfficialCoverNote: 'No verified official cover',
     },
     library: {
-      title: 'Library',
+      title: 'My library',
       subtitle: 'Multi-platform game catalog with live search, filters, and persistent favorites.',
       searchPlaceholder: 'Search by title, genre, or console…',
       tabAll: 'All',
@@ -367,7 +627,7 @@ export const I18N: Record<Language, Dictionary> = {
       emptyTitle: 'No matches found',
       emptyDesc: 'No titles match the current filter criteria.',
       resetFilters: 'Reset filters',
-      demoBanner: 'Clearly labeled sample data for demonstration only. No ROMs or BIOS files are included.',
+      demoBanner: 'Demo entries using typographic sleeves · No ROMs, BIOS files, or fake official box art.',
     },
     consoles: {
       title: 'Consoles',
@@ -411,6 +671,41 @@ export const I18N: Record<Language, Dictionary> = {
       platforms: 'Platforms',
       integration: 'Planned integration',
       noteNotInstalled: 'This profile will apply once the local EVO Linux service detects the installed binary.',
+    },
+    pcGames: {
+      title: 'PC Games',
+      subtitle: 'Dedicated section prepared for native Linux titles, Proton, and supported launchers.',
+      honestyBanner:
+        'No PC games are detected or connected yet. DEMO mode never fabricates Steam, Lutris, or Heroic installations; local scanning requires the EVO Linux daemon.',
+      sourcesTitle: 'Planned Linux sources',
+      libraryTitle: 'Detected PC library',
+      emptyTitle: 'No PC games indexed',
+      emptyDesc:
+        'Connect the EVO local service on Fedora Atomic / Bazzite or configure your root directory to scan executables and shortcuts once the daemon is ready.',
+      configurePaths: 'Configure paths',
+      checkConnection: 'Check Linux connection',
+      pendingIntegration: 'Integration pending',
+      supportedSources: 'Planned compatible layers',
+      launchNote: 'No native execution in browser.',
+    },
+    captures: {
+      title: 'Captures & saves',
+      subtitle: 'Media gallery and game save registry reflecting real runtime status.',
+      honestyBanner:
+        'Screenshots and physical save backups require filesystem access through the EVO Linux daemon. No placeholder screenshots or fake files are displayed.',
+      tabCaptures: 'Captures',
+      tabSaves: 'Save data',
+      emptyCapturesTitle: 'No local captures yet',
+      emptyCapturesDesc:
+        'Once the EVO Linux service is active, screenshots captured in-game will appear here organized by title and date.',
+      savesHeader: 'Save slot status by title',
+      savesPathLabel: 'Configured directory',
+      slotLabel: 'Slot',
+      emptySlot: 'No verified file',
+      lastRecord: 'Last local record',
+      openGame: 'Open details',
+      configureSaves: 'Configure save path',
+      pendingDaemon: 'Requires Linux daemon',
     },
     performance: {
       title: 'Performance',
@@ -483,9 +778,11 @@ export const I18N: Record<Language, Dictionary> = {
     },
     controls: {
       navigate: 'Navigate',
-      select: 'Open',
+      select: 'Confirm',
       back: 'Back',
       switchTab: 'Section',
+      favorite: 'Favorite',
+      quickMenu: 'Quick menu',
       keyboard: 'Keyboard & mouse',
       gamepadConnected: 'Controller detected',
       noGamepad: 'No controller connected',

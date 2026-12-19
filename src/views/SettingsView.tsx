@@ -1,30 +1,49 @@
-import { useEffect, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import {
+  ArchiveRestore,
+  Cpu,
+  Download,
+  DownloadCloud,
+  FolderOpen,
+  Gamepad2,
   Globe,
   Monitor,
-  Volume2,
-  Gamepad2,
-  FolderOpen,
-  Cpu,
-  DownloadCloud,
   RotateCcw,
+  SlidersHorizontal,
+  Upload,
+  User,
+  Volume2,
 } from 'lucide-react';
-import { ConnectedGamepadInfo, EvoSettings } from '../types/evo';
-import { PlatformCapabilities, PlatformConnectionState } from '../types/platform';
+import {
+  ConnectedGamepadInfo,
+  EvoPersistedState,
+  EvoSettings,
+} from '../types/evo';
+import {
+  EmulatorRuntimeStatus,
+  PlatformCapabilities,
+  PlatformConnectionState,
+} from '../types/platform';
+import { EMULATORS } from '../data/emulators';
 import { Dictionary } from '../data/i18n';
 import { playUiSound } from '../services/sound';
 
 export type SettingsCategoryId =
-  | 'language'
+  | 'profile'
   | 'display'
   | 'sound'
   | 'controllers'
+  | 'language'
   | 'library'
+  | 'emulators'
   | 'system'
-  | 'updates';
+  | 'updates'
+  | 'backup';
 
 interface SettingsViewProps {
   settings: EvoSettings;
+  fullState: EvoPersistedState;
+  emulatorStatuses: EmulatorRuntimeStatus[];
   initialCategory?: SettingsCategoryId;
   gamepads: ConnectedGamepadInfo[];
   connection: PlatformConnectionState;
@@ -34,12 +53,16 @@ interface SettingsViewProps {
   onUpdateSettings: (patch: Partial<EvoSettings>) => void;
   onConnectPlatform: () => Promise<PlatformConnectionState>;
   onDisconnectPlatform: () => void;
+  onOpenEmulators: () => void;
+  onRestoreBackup: (next: EvoPersistedState) => void;
   onCheckUpdatesDemo: () => void;
   onResetAll: () => void;
 }
 
 export function SettingsView({
   settings,
+  fullState,
+  emulatorStatuses,
   initialCategory = 'language',
   gamepads,
   connection,
@@ -49,25 +72,34 @@ export function SettingsView({
   onUpdateSettings,
   onConnectPlatform,
   onDisconnectPlatform,
+  onOpenEmulators,
+  onRestoreBackup,
   onCheckUpdatesDemo,
   onResetAll,
 }: SettingsViewProps) {
   const [category, setCategory] = useState<SettingsCategoryId>(initialCategory);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setCategory(initialCategory);
   }, [initialCategory]);
 
   const categories: { id: SettingsCategoryId; label: string; icon: typeof Globe }[] = [
-    { id: 'language', label: dict.settings.categories.language, icon: Globe },
+    { id: 'profile', label: settings.language === 'es' ? 'Perfil' : 'Profile', icon: User },
     { id: 'display', label: dict.settings.categories.display, icon: Monitor },
     { id: 'sound', label: dict.settings.categories.sound, icon: Volume2 },
     { id: 'controllers', label: dict.settings.categories.controllers, icon: Gamepad2 },
+    { id: 'language', label: dict.settings.categories.language, icon: Globe },
     { id: 'library', label: dict.settings.categories.library, icon: FolderOpen },
+    { id: 'emulators', label: settings.language === 'es' ? 'Emuladores' : 'Emulators', icon: SlidersHorizontal },
     { id: 'system', label: dict.settings.categories.system, icon: Cpu },
     { id: 'updates', label: dict.settings.categories.updates, icon: DownloadCloud },
+    { id: 'backup', label: settings.language === 'es' ? 'Copias de seguridad' : 'Backups', icon: ArchiveRestore },
   ];
+
+  const installedEmuCount = emulatorStatuses.filter((e) => e.installed).length;
 
   const handleResetClick = () => {
     if (!confirmReset) {
@@ -79,9 +111,62 @@ export function SettingsView({
     setConfirmReset(false);
   };
 
+  const handleExportBackup = () => {
+    const payload = {
+      schema: 'evo-console-os-backup-v2',
+      exportedAtIso: new Date().toISOString(),
+      state: fullState,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `evo-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupFeedback(
+      settings.language === 'es'
+        ? 'Copia de seguridad descargada correctamente.'
+        : 'Backup file downloaded successfully.'
+    );
+  };
+
+  const handleImportFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const candidate = parsed?.state ?? parsed;
+        if (!candidate || typeof candidate !== 'object' || !candidate.settings) {
+          throw new Error('Invalid format');
+        }
+        onRestoreBackup({
+          ...fullState,
+          ...candidate,
+          settings: { ...fullState.settings, ...candidate.settings },
+        });
+        setBackupFeedback(
+          settings.language === 'es'
+            ? 'Copia restaurada en almacenamiento local.'
+            : 'Backup restored to local storage.'
+        );
+      } catch {
+        setBackupFeedback(
+          settings.language === 'es'
+            ? 'El archivo seleccionado no es una copia válida de EVO.'
+            : 'Selected file is not a valid EVO backup.'
+        );
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
   return (
     <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[1640px] space-y-10 px-5 py-10 sm:px-8 lg:px-14">
+      <div className="mx-auto max-w-[2040px] space-y-8 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
         <div className="border-b border-white/[0.07] pb-6">
           <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
             {dict.settings.title}
@@ -105,12 +190,12 @@ export function SettingsView({
                   onClick={() => setCategory(cat.id)}
                   className={`flex items-center gap-3.5 px-4 py-3.5 text-left text-sm transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-[#141720] font-semibold text-[#F5E100]'
+                      ? 'bg-[#141824] font-semibold text-[#F5E100]'
                       : 'text-[#9CA3AF] hover:bg-white/[0.03] hover:text-[#F4F4F6]'
                   }`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${active ? 'text-[#F5E100]' : 'text-[#6E7687]'}`}
+                    className={`h-4 w-4 shrink-0 ${active ? 'text-[#F5E100]' : 'text-[#8C93A3]'}`}
                     aria-hidden="true"
                   />
                   <span>{cat.label}</span>
@@ -121,6 +206,48 @@ export function SettingsView({
 
           {/* Active Console Settings Panel */}
           <section className="max-w-3xl">
+            {category === 'profile' && (
+              <div className="space-y-6">
+                <h2 className="font-display text-4xl font-bold text-[#F4F4F6]">
+                  {settings.language === 'es' ? 'Perfil' : 'Profile'}
+                </h2>
+                <div className="space-y-5 border-y border-white/[0.07] py-6">
+                  <label className="block space-y-2 text-xs">
+                    <span className="text-[#8C93A3]">
+                      {settings.language === 'es' ? 'Nombre visible del jugador' : 'Display name'}
+                    </span>
+                    <input
+                      type="text"
+                      value={settings.profileName}
+                      maxLength={24}
+                      onChange={(e) =>
+                        onUpdateSettings({ profileName: e.target.value || 'Jugador EVO' })
+                      }
+                      className="h-11 w-full bg-[#0C0E13] px-4 text-sm font-semibold text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                    />
+                  </label>
+                  <dl className="grid grid-cols-2 gap-4 pt-2 text-xs">
+                    <div className="bg-[#0C0E13] p-5">
+                      <dt className="text-[#9CA3AF]">
+                        {settings.language === 'es' ? 'Favoritos guardados' : 'Saved favorites'}
+                      </dt>
+                      <dd className="font-display mt-1 text-3xl font-bold text-[#F5E100] tabular-nums">
+                        {fullState.favoriteIds.length}
+                      </dd>
+                    </div>
+                    <div className="bg-[#0C0E13] p-5">
+                      <dt className="text-[#9CA3AF]">
+                        {settings.language === 'es' ? 'Juegos recientes' : 'Recent games'}
+                      </dt>
+                      <dd className="font-display mt-1 text-3xl font-bold text-[#0EA5FF] tabular-nums">
+                        {fullState.recentGameIds.length}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+            )}
+
             {category === 'language' && (
               <div className="space-y-6">
                 <h2 className="font-display text-4xl font-bold text-[#F4F4F6]">
@@ -141,8 +268,8 @@ export function SettingsView({
                         onClick={() => onUpdateSettings({ language: code })}
                         className={`evo-tile p-6 text-left ${
                           active
-                            ? 'bg-[#141720] ring-2 ring-inset ring-[#F5E100]'
-                            : 'bg-[#0C0E13] ring-1 ring-inset ring-white/[0.06] hover:bg-[#141720]'
+                            ? 'bg-[#141824] ring-2 ring-inset ring-[#F5E100]'
+                            : 'bg-[#0C0E13] ring-1 ring-inset ring-white/[0.06] hover:bg-[#121620]'
                         }`}
                       >
                         <p
@@ -380,13 +507,29 @@ export function SettingsView({
                       className="evo-slider w-full"
                     />
                   </div>
-                </div>
 
-                <p className="text-xs text-[#6E7687]">
-                  {settings.language === 'es'
-                    ? 'La integración nativa con SDL2/SDL3 y giroscopio se realizará en la imagen Linux de EVO.'
-                    : 'Native SDL2/SDL3 and gyroscope support is scheduled for the EVO Linux image.'}
-                </p>
+                  <div className="flex flex-col justify-between gap-3 py-5 sm:flex-row sm:items-center">
+                    <span className="text-sm text-[#D1D5DB]">
+                      {settings.language === 'es'
+                        ? 'Tecla de acceso al Menú Rápido EVO'
+                        : 'EVO Quick Menu hotkey'}
+                    </span>
+                    <select
+                      value={settings.quickMenuKey}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          quickMenuKey: e.target.value as EvoSettings['quickMenuKey'],
+                        })
+                      }
+                      className="font-mono-tabular h-10 bg-[#0C0E13] px-4 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                    >
+                      <option value="F1">F1</option>
+                      <option value="F2">F2</option>
+                      <option value="m">M</option>
+                      <option value="Backquote">` (Backquote)</option>
+                    </select>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -448,6 +591,49 @@ export function SettingsView({
               </div>
             )}
 
+            {category === 'emulators' && (
+              <div className="space-y-6">
+                <h2 className="font-display text-4xl font-bold text-[#F4F4F6]">
+                  {settings.language === 'es' ? 'Emuladores' : 'Emulators'}
+                </h2>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="bg-[#0C0E13] p-5">
+                    <p className="text-xs text-[#9CA3AF]">
+                      {settings.language === 'es' ? 'Registrados en catálogo' : 'Registered in catalog'}
+                    </p>
+                    <p className="font-display mt-1 text-4xl font-bold text-[#F4F4F6] tabular-nums">
+                      {EMULATORS.length}
+                    </p>
+                  </div>
+                  <div className="bg-[#0C0E13] p-5">
+                    <p className="text-xs text-[#9CA3AF]">
+                      {settings.language === 'es' ? 'Detectados instalados' : 'Detected installed'}
+                    </p>
+                    <p className="font-display mt-1 text-4xl font-bold text-[#0EA5FF] tabular-nums">
+                      {installedEmuCount}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs leading-relaxed text-[#9CA3AF]">
+                  {settings.language === 'es'
+                    ? 'Cada emulador mantiene sus plantillas de vídeo, shaders, latencia de audio y rutas en el Centro de Emuladores.'
+                    : 'Each emulator keeps its video, shader, audio latency, and path templates inside the Emulators Center.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenEmulators}
+                  className="flex h-12 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold text-[#070709] transition-all hover:brightness-105"
+                >
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {settings.language === 'es'
+                      ? 'Abrir centro de emuladores'
+                      : 'Open emulators center'}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {category === 'system' && (
               <div className="space-y-7">
                 <h2 className="font-display text-4xl font-bold text-[#F4F4F6]">
@@ -456,25 +642,35 @@ export function SettingsView({
 
                 <dl className="divide-y divide-white/[0.06] border-y border-white/[0.07] text-sm">
                   <div className="flex justify-between py-3.5">
-                    <dt className="text-[#8C93A3]">Product</dt>
+                    <dt className="text-[#9CA3AF]">
+                      {settings.language === 'es' ? 'Producto' : 'Product'}
+                    </dt>
                     <dd className="font-semibold text-[#F5E100]">EVO CONSOLE OS</dd>
                   </div>
                   <div className="flex justify-between py-3.5">
-                    <dt className="text-[#8C93A3]">Launcher</dt>
+                    <dt className="text-[#9CA3AF]">
+                      {settings.language === 'es' ? 'Lanzador' : 'Launcher'}
+                    </dt>
                     <dd className="font-mono-tabular text-[#F4F4F6]">EVO Launcher 0.1.0</dd>
                   </div>
                   <div className="flex justify-between py-3.5">
-                    <dt className="text-[#8C93A3]">Target OS Base</dt>
-                    <dd className="text-[#D1D5DB]">Fedora Atomic / Bazzite</dd>
+                    <dt className="text-[#9CA3AF]">
+                      {settings.language === 'es' ? 'Base Linux objetivo' : 'Target OS Base'}
+                    </dt>
+                    <dd className="text-[#E5E7EB]">Fedora Atomic / Bazzite</dd>
                   </div>
                   <div className="flex justify-between py-3.5">
-                    <dt className="text-[#8C93A3]">Platform Mode</dt>
+                    <dt className="text-[#9CA3AF]">
+                      {settings.language === 'es' ? 'Modo de plataforma' : 'Platform Mode'}
+                    </dt>
                     <dd className="font-mono-tabular font-semibold text-[#F5E100]">
                       {connection.mode.toUpperCase()}
                     </dd>
                   </div>
                   <div className="flex justify-between py-3.5">
-                    <dt className="text-[#8C93A3]">Connection State</dt>
+                    <dt className="text-[#9CA3AF]">
+                      {settings.language === 'es' ? 'Estado de conexión' : 'Connection State'}
+                    </dt>
                     <dd
                       className={`font-mono-tabular font-semibold ${
                         connection.status === 'CONNECTED'
@@ -483,7 +679,7 @@ export function SettingsView({
                           ? 'text-red-400'
                           : connection.status === 'CONNECTING'
                           ? 'text-[#F5E100]'
-                          : 'text-[#D1D5DB]'
+                          : 'text-[#E5E7EB]'
                       }`}
                     >
                       {connection.status}
@@ -572,18 +768,18 @@ export function SettingsView({
                   )}
 
                   <div className="border-t border-white/[0.07] pt-4">
-                    <p className="mb-3 text-[11px] font-medium text-[#8C93A3]">
+                    <p className="mb-3 text-xs font-medium text-[#9CA3AF]">
                       {settings.language === 'es'
                         ? 'Capacidades activas en el entorno actual'
                         : 'Active capabilities in current runtime'}
                     </p>
-                    <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[11px] sm:grid-cols-3">
+                    <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs sm:grid-cols-3">
                       {Object.entries(capabilities).map(([key, enabled]) => (
                         <div key={key} className="flex justify-between gap-2">
-                          <span className="truncate text-[#8C93A3]">{key}</span>
+                          <span className="truncate text-[#9CA3AF]">{key}</span>
                           <span
                             className={`font-mono-tabular font-semibold ${
-                              enabled ? 'text-[#0EA5FF]' : 'text-[#6E7687]'
+                              enabled ? 'text-[#0EA5FF]' : 'text-[#8C93A3]'
                             }`}
                           >
                             {enabled ? 'ON' : 'OFF'}
@@ -593,19 +789,6 @@ export function SettingsView({
                     </div>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={handleResetClick}
-                  className={`flex h-10 items-center gap-2 px-5 text-xs font-semibold transition-colors ${
-                    confirmReset
-                      ? 'bg-red-500/20 text-red-300 ring-1 ring-inset ring-red-500/60'
-                      : 'bg-white/[0.05] text-[#D1D5DB] hover:bg-red-500/15 hover:text-red-300'
-                  }`}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{confirmReset ? dict.settings.resetConfirm : dict.settings.resetAll}</span>
-                </button>
               </div>
             )}
 
@@ -662,6 +845,67 @@ export function SettingsView({
                       : 'No checks recorded'}
                   </span>
                 </div>
+              </div>
+            )}
+
+            {category === 'backup' && (
+              <div className="space-y-6">
+                <h2 className="font-display text-4xl font-bold text-[#F4F4F6]">
+                  {settings.language === 'es' ? 'Copias de seguridad' : 'Backups'}
+                </h2>
+                <p className="max-w-xl text-sm leading-relaxed text-[#C9CED8]">
+                  {settings.language === 'es'
+                    ? 'Exporta o restaura tus preferencias locales (favoritos, plantillas de emuladores, perfil de rendimiento y configuración). Los archivos físicos de partidas requieren el daemon Linux.'
+                    : 'Export or restore your local preferences (favorites, emulator templates, performance profile, and settings). Physical save files require the Linux daemon.'}
+                </p>
+
+                <div className="flex flex-wrap gap-3 border-y border-white/[0.07] py-6">
+                  <button
+                    type="button"
+                    onClick={handleExportBackup}
+                    className="flex h-11 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold text-[#070709] transition-all hover:brightness-105"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {settings.language === 'es' ? 'Exportar copia JSON' : 'Export JSON backup'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex h-11 items-center gap-2 bg-white/[0.07] px-6 text-xs font-semibold text-[#F4F4F6] transition-colors hover:bg-white/[0.13]"
+                  >
+                    <Upload className="h-4 w-4 text-[#0EA5FF]" aria-hidden="true" />
+                    <span>
+                      {settings.language === 'es' ? 'Importar copia JSON' : 'Import JSON backup'}
+                    </span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    className="hidden"
+                    onChange={handleImportFile}
+                  />
+                </div>
+
+                {backupFeedback && (
+                  <p className="text-xs font-semibold text-[#0EA5FF]">{backupFeedback}</p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleResetClick}
+                  className={`flex h-11 items-center gap-2 px-5 text-xs font-semibold transition-colors ${
+                    confirmReset
+                      ? 'bg-red-500/20 text-red-300 ring-1 ring-inset ring-red-500/60'
+                      : 'bg-white/[0.05] text-[#D1D5DB] hover:bg-red-500/15 hover:text-red-300'
+                  }`}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{confirmReset ? dict.settings.resetConfirm : dict.settings.resetAll}</span>
+                </button>
               </div>
             )}
           </section>

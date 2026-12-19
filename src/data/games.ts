@@ -2,9 +2,14 @@ import { GameItem } from '../types/evo';
 
 /**
  * DEMO CATALOG NOTICE:
- * All entries below are clearly identified sample titles created solely to
- * demonstrate EVO Launcher 0.1.0 navigation, filtering, covers, and local persistence.
- * No copyrighted ROMs, BIOS files, or executable binaries are included.
+ * All 12 entries below are explicitly classified as `DEMO` sample titles created
+ * solely to demonstrate EVO Launcher 0.1.0 navigation, filtering, typographic
+ * sleeves, and local persistence.
+ *
+ * - 0 entries are REAL commercial games.
+ * - 0 entries have verified official cover artwork bundled.
+ * - Media URLs are intentionally decoupled from metadata (see `src/services/mediaResolver.ts`).
+ * - No copyrighted ROMs, BIOS files, or executable binaries are included.
  */
 export const DEMO_GAMES: GameItem[] = [
   {
@@ -15,13 +20,12 @@ export const DEMO_GAMES: GameItem[] = [
     genre: 'Racing',
     developer: 'EVO Sample Studio',
     summaryEs:
-      'Prototipo de demostración para EVO Launcher. Pensado para ilustrar la presentación panorámica, la integración con PCSX2 en Linux y los perfiles de rendimiento de consola.',
+      'Prototipo de demostración para EVO Launcher. Pensado para ilustrar la presentación principal, la integración con PCSX2 en Linux y los perfiles de rendimiento de consola.',
     summaryEn:
-      'Sample showcase entry for EVO Launcher. Designed to illustrate panoramic presentation, planned PCSX2 Linux launch, and console performance profiles.',
-    coverImage: '/src/assets/images/hero_evo_apex_1797663416733.jpg',
-    heroImage: '/src/assets/images/hero_evo_apex_1797663416733.jpg',
+      'Sample showcase entry for EVO Launcher. Designed to illustrate primary presentation, planned PCSX2 Linux launch, and console performance profiles.',
     coverVariant: 'signal',
     coverAccent: '#F5E100',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 3.4,
@@ -42,10 +46,9 @@ export const DEMO_GAMES: GameItem[] = [
       'Aventura de rol y exploración (título ficticio de demostración). Muestra la vista de ficha con comandos RPCS3 previstos y administración de ranuras de guardado.',
     summaryEn:
       'Action RPG exploration showcase (fictional demo title). Demonstrates game details with planned RPCS3 commands and save-slot management.',
-    coverImage: '/src/assets/images/cover_chrono_drift_1797663417763.jpg',
-    heroImage: '/src/assets/images/hero_evo_apex_1797663416733.jpg',
     coverVariant: 'monolith',
     coverAccent: '#F5E100',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 11.8,
@@ -66,9 +69,9 @@ export const DEMO_GAMES: GameItem[] = [
       'Título ficticio de sigilo táctico para ilustrar la biblioteca PS1 y el flujo de configuración de DuckStation en pantallas de televisión.',
     summaryEn:
       'Fictional tactical stealth entry illustrating the PS1 library and DuckStation configuration workflow on TV displays.',
-    coverImage: '/src/assets/images/cover_shadow_circuit_1797663417129.jpg',
     coverVariant: 'circuit',
     coverAccent: '#0EA5FF',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 1.2,
@@ -86,12 +89,12 @@ export const DEMO_GAMES: GameItem[] = [
     genre: 'Sci-Fi',
     developer: 'EVO Sample Studio',
     summaryEs:
-      'Exploración orbital de ejemplo para demostrar compatibilidad de catálogo GameCube / Dolphin con carátulas verticales de alta densidad.',
+      'Exploración orbital de ejemplo para demostrar compatibilidad de catálogo GameCube / Dolphin con portadas tipográficas verticales.',
     summaryEn:
-      'Sample orbital exploration entry demonstrating GameCube / Dolphin catalog support with high-density vertical cover art.',
-    coverImage: '/src/assets/images/cover_starfall_odyssey_1797663418449.jpg',
+      'Sample orbital exploration entry demonstrating GameCube / Dolphin catalog support with vertical typographic sleeves.',
     coverVariant: 'horizon',
     coverAccent: '#0EA5FF',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 1.4,
@@ -112,9 +115,9 @@ export const DEMO_GAMES: GameItem[] = [
       'Ejemplo de título portátil para categoría PSP / PPSSPP. Ideal para probar marcado de favoritos y cambio de perfiles energéticos.',
     summaryEn:
       'Sample handheld title for the PSP / PPSSPP category. Built to test favorite toggling and power profile switching.',
-    coverImage: '/src/assets/images/cover_iron_colossus_1797663418557.jpg',
     coverVariant: 'strata',
     coverAccent: '#F5E100',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 0.9,
@@ -135,9 +138,9 @@ export const DEMO_GAMES: GameItem[] = [
       'Entrada de demostración de rally nocturno para Sega Dreamcast / Flycast con soporte futuro de mandos con gatillos analógicos.',
     summaryEn:
       'Night rally demo entry for Sega Dreamcast / Flycast with planned analog trigger controller mapping.',
-    coverImage: '/src/assets/images/cover_veloce_rally_1797663418562.jpg',
     coverVariant: 'vector',
     coverAccent: '#F5E100',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 0.8,
@@ -160,6 +163,7 @@ export const DEMO_GAMES: GameItem[] = [
       'Typographic archive entry showing how EVO organizes 8-bit classics inside RetroArch without external artwork.',
     coverVariant: 'vector',
     coverAccent: '#F5E100',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: false,
     estimatedSizeGb: 0.01,
@@ -182,6 +186,7 @@ export const DEMO_GAMES: GameItem[] = [
       '16-bit era demo entry for Super Nintendo. Lets you test platform filtering and instant search.',
     coverVariant: 'horizon',
     coverAccent: '#0EA5FF',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 0.02,
@@ -204,6 +209,7 @@ export const DEMO_GAMES: GameItem[] = [
       'Vertical space shooter demo entry for Sega Genesis / Mega Drive.',
     coverVariant: 'circuit',
     coverAccent: '#F5E100',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: false,
     estimatedSizeGb: 0.01,
@@ -226,6 +232,7 @@ export const DEMO_GAMES: GameItem[] = [
       'Sample Nintendo 64 entry prepared for Mupen64Plus-Next.',
     coverVariant: 'signal',
     coverAccent: '#0EA5FF',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: true,
     estimatedSizeGb: 0.03,
@@ -248,6 +255,7 @@ export const DEMO_GAMES: GameItem[] = [
       'Fictional turn-based tactics entry for Game Boy Advance / mGBA.',
     coverVariant: 'strata',
     coverAccent: '#0EA5FF',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: false,
     estimatedSizeGb: 0.02,
@@ -270,6 +278,7 @@ export const DEMO_GAMES: GameItem[] = [
       'Sample entry for the original Xbox category (future xemu integration).',
     coverVariant: 'monolith',
     coverAccent: '#F5E100',
+    verificationStatus: 'DEMO',
     isDemoData: true,
     installedDemo: false,
     estimatedSizeGb: 2.6,

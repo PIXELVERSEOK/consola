@@ -1,134 +1,236 @@
-import { useState } from 'react';
-import { GameItem } from '../types/evo';
+import { useEffect, useState } from 'react';
+import { ConsoleFamily, GameItem, GameVerificationStatus, Language } from '../types/evo';
 import { CONSOLES_BY_ID } from '../data/consoles';
+import { resolveGameMedia, MediaRole } from '../services/mediaResolver';
+import { FAMILY_VISUAL_THEME } from './EvoIdentity';
+
+export type CoverMediaRole = MediaRole;
 
 interface GameCoverProps {
   game: GameItem;
+  role?: CoverMediaRole;
+  priority?: boolean;
   className?: string;
-  showTitleOverlay?: boolean;
+  showFamilyEdge?: boolean;
+  language?: Language;
+  showClassification?: boolean;
 }
 
-export function GameCover({ game, className = '', showTitleOverlay = false }: GameCoverProps) {
+const VERIFICATION_DISPLAY: Record<Language, Record<GameVerificationStatus, string>> = {
+  es: {
+    REAL: 'REAL',
+    DEMO: 'DEMO',
+    UNVERIFIED: 'NO VERIFICADO',
+  },
+  en: {
+    REAL: 'REAL',
+    DEMO: 'DEMO',
+    UNVERIFIED: 'UNVERIFIED',
+  },
+};
+
+/**
+ * Console media frame powered by the decoupled `mediaResolver` registry.
+ * - Renders an `<img>` ONLY when verified artwork matches both the game and slot aspect ratio.
+ * - Preserves optimized local image loading (`loading`, `decoding`, fade-in, error fallback).
+ * - Otherwise renders a crisp typographic sleeve displaying name, platform, manufacturer,
+ *   and honest classification (`DEMO` / `NO VERIFICADO`) with zero fake box art.
+ */
+export function GameCover({
+  game,
+  role = 'cover',
+  priority = false,
+  className = '',
+  showFamilyEdge = true,
+  language = 'es',
+  showClassification = true,
+}: GameCoverProps) {
+  const resolved = resolveGameMedia(game, role);
   const [imgError, setImgError] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+
+  // Reset image load/error state whenever the resolved URL changes (e.g., Linux scanner updates)
+  useEffect(() => {
+    setImgError(false);
+    setImgLoaded(false);
+  }, [resolved.url]);
+
   const platform = CONSOLES_BY_ID[game.platformId];
-  const hasRealImage = Boolean(game.coverImage) && !imgError;
+  const family: ConsoleFamily = platform?.family || 'playstation';
+  const theme = FAMILY_VISUAL_THEME[family];
+  const manufacturerLabel = platform?.familyLabel || theme.label;
+  const platformLabel = platform?.shortName || game.platformId.toUpperCase();
+  const statusLabel = VERIFICATION_DISPLAY[language][resolved.verificationStatus];
+
+  const showVerifiedImage = Boolean(resolved.verified && resolved.url) && !imgError;
 
   return (
-    <div className={`relative overflow-hidden bg-[#0C0E13] ${className}`}>
-      {hasRealImage ? (
-        <img
-          src={game.coverImage}
-          alt={game.title}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setImgError(true)}
-          className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
-        />
+    <div
+      className={`relative overflow-hidden bg-[#0A0C11] ${className}`}
+      style={{
+        backgroundImage: `radial-gradient(circle at 86% 12%, ${theme.softGlow}, transparent 58%)`,
+      }}
+    >
+      {showVerifiedImage && resolved.url ? (
+        <>
+          {!imgLoaded && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-[#10131A]"
+            />
+          )}
+          <img
+            src={resolved.url}
+            alt={game.title}
+            referrerPolicy="no-referrer"
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            onLoad={() => setImgLoaded(true)}
+            onError={() => setImgError(true)}
+            className={`h-full w-full object-cover object-center transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.03] ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </>
       ) : (
-        <GeometricCoverArt game={game} platformLabel={platform?.monogram || 'EVO'} />
+        <TypographicSleeve
+          title={game.title}
+          platformLabel={platformLabel}
+          manufacturerLabel={manufacturerLabel}
+          year={game.year}
+          status={resolved.verificationStatus}
+          statusLabel={statusLabel}
+          accent={theme.accent}
+          softGlow={theme.softGlow}
+          role={role}
+          showClassification={showClassification}
+        />
       )}
 
-      {/* Subtle glass-edge top sheen for physical console cover feel */}
+      {/* Subtle glass-edge sheen for console sleeve physicality */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/[0.08]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-white/[0.06] to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/[0.06] to-transparent"
       />
 
-      {showTitleOverlay && (
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070709]/92 via-[#070709]/25 to-transparent" />
+      {/* Manufacturer-colored top hairline on vertical sleeves */}
+      {showFamilyEdge && role === 'cover' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-85"
+          style={{ backgroundColor: theme.accent }}
+        />
       )}
     </div>
   );
 }
 
-function GeometricCoverArt({
-  game,
+function TypographicSleeve({
+  title,
   platformLabel,
+  manufacturerLabel,
+  year,
+  status,
+  statusLabel,
+  accent,
+  softGlow,
+  role,
+  showClassification,
 }: {
-  game: GameItem;
+  title: string;
   platformLabel: string;
+  manufacturerLabel: string;
+  year: number;
+  status: GameVerificationStatus;
+  statusLabel: string;
+  accent: string;
+  softGlow: string;
+  role: CoverMediaRole;
+  showClassification: boolean;
 }) {
-  const accent = game.coverAccent || '#F5E100';
+  const isThumb = role === 'thumb';
+  const isBanner = role === 'banner';
+
+  const statusColor =
+    status === 'REAL'
+      ? 'text-[#0EA5FF]'
+      : status === 'DEMO'
+      ? 'text-[#F5E100]'
+      : 'text-[#D1D5DB]';
+
+  if (isThumb) {
+    return (
+      <div
+        className="relative flex h-full w-full flex-col justify-between overflow-hidden p-2 select-none"
+        style={{
+          background: `radial-gradient(circle at 86% 12%, ${softGlow} 0%, transparent 62%), linear-gradient(168deg, #151923 0%, #08090D 100%)`,
+        }}
+      >
+        <span
+          className="font-mono-tabular truncate text-[10px] font-semibold tracking-[0.06em]"
+          style={{ color: accent }}
+        >
+          {platformLabel}
+        </span>
+        <span className="font-display line-clamp-2 text-[13px] leading-[0.98] font-bold tracking-wide text-[#F4F4F6]">
+          {title}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
-      className="relative flex h-full w-full flex-col justify-between overflow-hidden p-4 select-none"
+      className={`relative flex h-full w-full flex-col justify-between overflow-hidden select-none ${
+        isBanner ? 'p-6 sm:p-8' : 'p-4 sm:p-5'
+      }`}
       style={{
-        background: `radial-gradient(circle at 80% 18%, ${accent}1F 0%, transparent 52%), linear-gradient(165deg, #151923 0%, #090A0E 100%)`,
+        background: `radial-gradient(circle at 84% 16%, ${softGlow} 0%, transparent 58%), linear-gradient(165deg, #151A24 0%, #08090D 100%)`,
       }}
     >
-      {/* Bespoke geometric console archive artwork */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 240 320"
-        className="pointer-events-none absolute inset-0 h-full w-full opacity-45 transition-transform duration-500 ease-out group-hover:scale-[1.05]"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        {game.coverVariant === 'vector' && (
-          <>
-            <line x1="-10" y1="245" x2="250" y2="75" stroke={accent} strokeWidth="1.6" />
-            <line x1="-10" y1="275" x2="250" y2="105" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-            <polygon points="120,58 196,192 44,192" fill={accent} fillOpacity="0.06" stroke={accent} strokeWidth="1.3" />
-            <circle cx="120" cy="148" r="24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
-          </>
-        )}
-        {game.coverVariant === 'horizon' && (
-          <>
-            <circle cx="120" cy="138" r="66" fill={accent} fillOpacity="0.05" stroke={accent} strokeWidth="1.6" />
-            <line x1="0" y1="184" x2="240" y2="184" stroke="rgba(255,255,255,0.32)" strokeWidth="1" />
-            <line x1="0" y1="204" x2="240" y2="204" stroke={accent} strokeWidth="1.2" strokeOpacity="0.7" />
-            <line x1="0" y1="228" x2="240" y2="228" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-            <line x1="0" y1="258" x2="240" y2="258" stroke="rgba(255,255,255,0.09)" strokeWidth="1" />
-          </>
-        )}
-        {game.coverVariant === 'circuit' && (
-          <>
-            <path d="M16 48 H98 V116 H188 V224" fill="none" stroke={accent} strokeWidth="1.6" />
-            <path d="M224 62 H148 V172 H68 V282" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="1" />
-            <rect x="88" y="106" width="20" height="20" fill={accent} fillOpacity="0.14" stroke={accent} strokeWidth="1.2" />
-            <rect x="138" y="162" width="20" height="20" fill={accent} fillOpacity="0.28" />
-          </>
-        )}
-        {game.coverVariant === 'signal' && (
-          <>
-            <path d="M0 160 Q60 82 120 160 T240 160" fill="none" stroke={accent} strokeWidth="1.8" />
-            <path d="M0 186 Q60 118 120 186 T240 186" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1" />
-            <path d="M0 132 Q60 62 120 132 T240 132" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
-          </>
-        )}
-        {game.coverVariant === 'strata' && (
-          <>
-            <rect x="26" y="64" width="188" height="20" fill={accent} fillOpacity="0.2" />
-            <rect x="26" y="96" width="138" height="12" fill="rgba(255,255,255,0.18)" />
-            <rect x="26" y="120" width="164" height="12" fill="rgba(255,255,255,0.1)" />
-            <rect x="26" y="156" width="96" height="84" fill={accent} fillOpacity="0.06" stroke={accent} strokeWidth="1.3" />
-          </>
-        )}
-        {game.coverVariant === 'monolith' && (
-          <>
-            <rect x="84" y="40" width="72" height="190" fill="#171B26" stroke={accent} strokeWidth="1.4" />
-            <line x1="120" y1="40" x2="120" y2="230" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-            <line x1="0" y1="230" x2="240" y2="230" stroke={accent} strokeWidth="1.4" strokeOpacity="0.6" />
-          </>
-        )}
-      </svg>
+      {/* Top row: Platform & Manufacturer */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p
+            className="font-mono-tabular truncate text-xs font-bold tracking-[0.12em]"
+            style={{ color: accent }}
+          >
+            {platformLabel}
+          </p>
+          <p className="mt-0.5 truncate text-xs font-medium text-[#9CA3AF]">
+            {manufacturerLabel}
+          </p>
+        </div>
 
-      <div className="relative z-10 flex items-center justify-between text-[10px] font-semibold">
-        <span className="font-mono-tabular tracking-[0.16em]" style={{ color: accent }}>
-          {platformLabel}
-        </span>
-        <span className="font-mono-tabular text-[#8C93A3]">{game.year}</span>
+        {showClassification && (
+          <span
+            className={`font-mono-tabular shrink-0 text-[10px] font-bold tracking-[0.1em] ${statusColor}`}
+          >
+            {statusLabel}
+          </span>
+        )}
       </div>
 
-      <div className="relative z-10">
-        <p className="font-display text-[26px] leading-[0.98] font-bold tracking-wide text-[#F4F4F6]">
-          {game.title}
+      {/* Bottom row: Title & Year */}
+      <div className="mt-auto space-y-2 pt-4">
+        <div
+          aria-hidden="true"
+          className="h-[1px] w-8 opacity-70"
+          style={{ backgroundColor: accent }}
+        />
+        <p
+          className={`font-display leading-[0.94] font-extrabold tracking-wide text-[#F4F4F6] ${
+            isBanner ? 'text-4xl sm:text-5xl' : 'text-[27px]'
+          }`}
+          style={{ textWrap: 'balance' }}
+        >
+          {title}
         </p>
-        <p className="mt-1.5 text-[11px] font-medium text-[#9CA3AF]">{game.genre}</p>
+        <p className="font-mono-tabular text-xs text-[#9CA3AF]">{year}</p>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { FileTerminal, RotateCcw, Save, Search, ShieldAlert, X } from 'lucide-react';
 import { EmulatorConfig, Language, VideoBackend } from '../types/evo';
 import { EmulatorRuntimeStatus } from '../types/platform';
 import { EMULATORS, EMULATORS_BY_ID } from '../data/emulators';
@@ -15,6 +15,8 @@ interface EmulatorsViewProps {
   onSaveConfig: (emulatorId: string, config: EmulatorConfig) => void;
 }
 
+type RuntimeStateKind = 'INSTALADO' | 'DISPONIBLE' | 'NO INSTALADO' | 'NO VERIFICADO';
+
 export function EmulatorsView({
   emulatorConfigs,
   emulatorStatuses,
@@ -23,11 +25,13 @@ export function EmulatorsView({
   dict,
   onSaveConfig,
 }: EmulatorsViewProps) {
-  const statusById = Object.fromEntries(emulatorStatuses.map((s) => [s.emulatorId, s]));
-  const installedCount = emulatorStatuses.filter((s) => s.installed).length;
-  const flatpakCount = EMULATORS.filter((e) => e.status === 'planned_flatpak').length;
-  const experimentalCount = EMULATORS.filter((e) => e.status === 'experimental').length;
+  const statusById = useMemo(
+    () => Object.fromEntries(emulatorStatuses.map((s) => [s.emulatorId, s])),
+    [emulatorStatuses]
+  );
 
+  const [query, setQuery] = useState('');
+  const [stateFilter, setStateFilter] = useState<'all' | RuntimeStateKind>('all');
   const [selectedId, setSelectedId] = useState<string>(initialEmulatorId || EMULATORS[0].id);
   const [draft, setDraft] = useState<EmulatorConfig>(
     () => emulatorConfigs[initialEmulatorId || EMULATORS[0].id] || EMULATORS[0].defaultConfig
@@ -46,14 +50,65 @@ export function EmulatorsView({
     setSavedNotice(false);
   }, [selectedId, emulatorConfigs]);
 
-  const selected = EMULATORS_BY_ID[selectedId] || EMULATORS[0];
-  const selectedRuntime = statusById[selected.id];
-
-  const getStatusText = (status: string) => {
-    if (status === 'planned_flatpak') return dict.emulators.statusPlanned;
-    if (status === 'experimental') return dict.emulators.statusExperimental;
-    return dict.emulators.statusNotInstalled;
+  const classifyEmulator = (emuId: string, fallbackStatus: string): RuntimeStateKind => {
+    const rt = statusById[emuId];
+    if (rt?.installed) return 'INSTALADO';
+    if (fallbackStatus === 'experimental') return 'NO VERIFICADO';
+    if (fallbackStatus === 'planned_flatpak') return 'DISPONIBLE';
+    return 'NO INSTALADO';
   };
+
+  const stateLabel = (kind: RuntimeStateKind) => {
+    if (language === 'en') {
+      if (kind === 'INSTALADO') return 'INSTALLED';
+      if (kind === 'DISPONIBLE') return 'AVAILABLE';
+      if (kind === 'NO VERIFICADO') return 'UNVERIFIED';
+      return 'NOT INSTALLED';
+    }
+    return kind;
+  };
+
+  const stateColor = (kind: RuntimeStateKind) => {
+    if (kind === 'INSTALADO') return 'text-[#0EA5FF]';
+    if (kind === 'DISPONIBLE') return 'text-[#F5E100]';
+    if (kind === 'NO VERIFICADO') return 'text-[#9CA3AF]';
+    return 'text-red-300';
+  };
+
+  const counts = useMemo(() => {
+    const res = {
+      INSTALADO: 0,
+      DISPONIBLE: 0,
+      'NO INSTALADO': 0,
+      'NO VERIFICADO': 0,
+    };
+    for (const emu of EMULATORS) {
+      res[classifyEmulator(emu.id, emu.status)] += 1;
+    }
+    return res;
+  }, [statusById]);
+
+  const filteredEmulators = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return EMULATORS.filter((emu) => {
+      const kind = classifyEmulator(emu.id, emu.status);
+      if (stateFilter !== 'all' && kind !== stateFilter) return false;
+      if (!q) return true;
+      const platNames = emu.supportedPlatforms
+        .map((id) => CONSOLES_BY_ID[id]?.shortName || id)
+        .join(' ')
+        .toLowerCase();
+      return (
+        emu.name.toLowerCase().includes(q) ||
+        emu.integrationMethod.toLowerCase().includes(q) ||
+        platNames.includes(q)
+      );
+    });
+  }, [query, stateFilter, statusById]);
+
+  const selected = EMULATORS_BY_ID[selectedId] || filteredEmulators[0] || EMULATORS[0];
+  const selectedRuntime = statusById[selected.id];
+  const selectedKind = classifyEmulator(selected.id, selected.status);
 
   const handleSave = () => {
     onSaveConfig(selected.id, draft);
@@ -71,140 +126,190 @@ export function EmulatorsView({
 
   return (
     <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[1640px] space-y-10 px-5 py-10 sm:px-8 lg:px-14">
-        <div className="space-y-2">
+      <div className="mx-auto max-w-[2040px] space-y-8 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
+        <header className="space-y-2">
           <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
             {dict.emulators.title}
           </h1>
           <p className="max-w-3xl text-sm text-[#8C93A3]">
             {dict.emulators.subtitle} {dict.emulators.disclaimer}
           </p>
+        </header>
+
+        {/* Honest 4-state availability bar */}
+        <section className="grid grid-cols-2 divide-x divide-white/[0.07] border-y border-white/[0.07] md:grid-cols-4">
+          {(
+            [
+              ['INSTALADO', counts.INSTALADO, 'text-[#0EA5FF]'],
+              ['DISPONIBLE', counts.DISPONIBLE, 'text-[#F5E100]'],
+              ['NO INSTALADO', counts['NO INSTALADO'], 'text-red-300'],
+              ['NO VERIFICADO', counts['NO VERIFICADO'], 'text-[#9CA3AF]'],
+            ] as const
+          ).map(([kind, count, color]) => {
+            const active = stateFilter === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => setStateFilter((prev) => (prev === kind ? 'all' : kind))}
+                className={`px-4 py-5 text-left transition-colors ${
+                  active ? 'bg-white/[0.05]' : 'hover:bg-white/[0.025]'
+                }`}
+              >
+                <p className="text-xs font-semibold tracking-[0.06em] text-[#9CA3AF]">
+                  {stateLabel(kind)}
+                </p>
+                <p className={`font-display mt-1 text-4xl font-bold tabular-nums ${color}`}>
+                  {count}
+                </p>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Search & Filter Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative min-w-[240px] flex-1 max-w-md">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8C93A3]"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                language === 'es'
+                  ? 'Buscar emulador, sistema o Flatpak…'
+                  : 'Search emulator, system, or Flatpak…'
+              }
+              className="h-11 w-full bg-[#0C0E13] pr-9 pl-10 text-sm text-[#F4F4F6] placeholder-[#8C93A3] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label={language === 'es' ? 'Limpiar búsqueda' : 'Clear search'}
+                className="absolute top-1/2 right-3 -translate-y-1/2 text-[#8C93A3] hover:text-[#F4F4F6]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {stateFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setStateFilter('all')}
+              className="h-10 bg-white/[0.06] px-4 text-xs font-semibold text-[#F4F4F6] hover:bg-white/[0.12]"
+            >
+              {dict.library.resetFilters}
+            </button>
+          )}
         </div>
 
-        {/* Summary metrics strip */}
-        <div className="grid grid-cols-2 divide-x divide-white/[0.07] border-y border-white/[0.07] md:grid-cols-4">
-          <div className="py-5 pr-5">
-            <p className="text-xs text-[#8C93A3]">
-              {language === 'es' ? 'Registrados' : 'Registered'}
-            </p>
-            <p className="font-display mt-1 text-4xl font-bold text-[#F4F4F6] tabular-nums">
-              {EMULATORS.length}
-            </p>
-          </div>
-          <div className="px-5 py-5">
-            <p className="text-xs text-[#8C93A3]">
-              {language === 'es' ? 'Instalados reales' : 'Actually installed'}
-            </p>
-            <p className="font-display mt-1 text-4xl font-bold text-[#0EA5FF] tabular-nums">
-              {installedCount}
-            </p>
-          </div>
-          <div className="px-5 py-5">
-            <p className="text-xs text-[#8C93A3]">
-              {language === 'es' ? 'Previstos Flatpak' : 'Planned Flatpak'}
-            </p>
-            <p className="font-display mt-1 text-4xl font-bold text-[#F5E100] tabular-nums">
-              {flatpakCount}
-            </p>
-          </div>
-          <div className="py-5 pl-5">
-            <p className="text-xs text-[#8C93A3]">
-              {language === 'es' ? 'Experimentales' : 'Experimental'}
-            </p>
-            <p className="font-display mt-1 text-4xl font-bold text-[#9CA3AF] tabular-nums">
-              {experimentalCount}
-            </p>
-          </div>
-        </div>
-
-        {/* Control Center Split */}
-        <div className="grid gap-10 lg:grid-cols-[0.95fr_1.05fr]">
-          {/* Left Emulator Roster */}
+        {/* Split Administration Center */}
+        <div className="grid gap-8 xl:grid-cols-[0.95fr_1.05fr]">
+          {/* Left Emulator Catalog */}
           <div className="divide-y divide-white/[0.06] border-t border-white/[0.07]">
-            {EMULATORS.map((emu) => {
-              const isSelected = emu.id === selected.id;
-              const isInstalled = Boolean(statusById[emu.id]?.installed);
-              return (
-                <button
-                  key={emu.id}
-                  type="button"
-                  onClick={() => setSelectedId(emu.id)}
-                  className={`flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors ${
-                    isSelected
-                      ? 'bg-[#141720] text-[#F4F4F6]'
-                      : 'text-[#C9CED8] hover:bg-white/[0.025]'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-baseline gap-3">
-                      <span
-                        className={`font-display text-2xl font-bold tracking-wide transition-colors ${
-                          isSelected ? 'text-[#F5E100]' : 'text-[#F4F4F6]'
-                        }`}
-                      >
-                        {emu.name}
-                      </span>
-                      <span className="font-mono-tabular text-[11px] text-[#6E7687]">
-                        {emu.plannedVersion}
-                      </span>
-                    </div>
-                    <p className="mt-1 truncate text-xs text-[#8C93A3]">
-                      {isInstalled
-                        ? `${language === 'es' ? 'Instalado' : 'Installed'} (${statusById[emu.id].source})`
-                        : getStatusText(emu.status)}{' '}
-                      ·{' '}
-                      {emu.supportedPlatforms
-                        .slice(0, 4)
-                        .map((id) => CONSOLES_BY_ID[id]?.shortName || id.toUpperCase())
-                        .join(', ')}
-                      {emu.supportedPlatforms.length > 4
-                        ? ` +${emu.supportedPlatforms.length - 4}`
-                        : ''}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 text-xs font-semibold ${
-                      isSelected ? 'text-[#F5E100]' : 'text-[#6E7687]'
+            {filteredEmulators.length === 0 ? (
+              <div className="bg-[#0C0E13] px-6 py-14 text-center text-xs text-[#8C93A3]">
+                {dict.library.emptyTitle}
+              </div>
+            ) : (
+              filteredEmulators.map((emu) => {
+                const isSelected = emu.id === selected.id;
+                const kind = classifyEmulator(emu.id, emu.status);
+                const rt = statusById[emu.id];
+                return (
+                  <button
+                    key={emu.id}
+                    type="button"
+                    onClick={() => setSelectedId(emu.id)}
+                    className={`flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors ${
+                      isSelected ? 'bg-[#141824]' : 'hover:bg-white/[0.025]'
                     }`}
                   >
-                    {dict.emulators.configure}
-                  </span>
-                </button>
-              );
-            })}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-2.5">
+                        <span
+                          className={`font-display text-2xl font-bold tracking-wide ${
+                            isSelected ? 'text-[#F5E100]' : 'text-[#F4F4F6]'
+                          }`}
+                        >
+                          {emu.name}
+                        </span>
+                        <span className="font-mono-tabular text-xs text-[#8C93A3]">
+                          {rt?.detectedVersion || emu.plannedVersion}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-xs text-[#9CA3AF]">
+                        {emu.supportedPlatforms
+                          .slice(0, 4)
+                          .map((id) => CONSOLES_BY_ID[id]?.shortName || id.toUpperCase())
+                          .join(', ')}
+                        {emu.supportedPlatforms.length > 4
+                          ? ` +${emu.supportedPlatforms.length - 4}`
+                          : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`font-mono-tabular shrink-0 text-xs font-semibold ${stateColor(kind)}`}
+                    >
+                      {stateLabel(kind)}
+                    </span>
+                  </button>
+                );
+              })
+            )}
           </div>
 
-          {/* Right Configuration Inspector */}
-          <section className="self-start bg-[#0C0E13] p-7 ring-1 ring-inset ring-white/[0.07] sm:p-9 lg:sticky lg:top-24">
-            <div className="border-b border-white/[0.08] pb-6">
-              <p className="font-mono-tabular text-xs font-medium text-[#0EA5FF]">
-                {selected.integrationMethod}
-              </p>
-              <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6]">
-                  {selected.name}
-                </h2>
-                <span className="font-mono-tabular text-xs text-[#8C93A3]">
-                  {selectedRuntime?.installed
-                    ? `${language === 'es' ? 'Detectado' : 'Detected'}: ${selectedRuntime.detectedVersion || 'OK'}`
-                    : language === 'es'
-                    ? 'No instalado'
-                    : 'Not installed'}
+          {/* Right Configuration & Diagnostics Inspector */}
+          <section className="self-start bg-[#0C0E13] p-6 sm:p-8 xl:sticky xl:top-24">
+            <div className="border-b border-white/[0.08] pb-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono-tabular text-xs font-medium text-[#0EA5FF]">
+                  {selected.integrationMethod}
+                </span>
+                <span className={`font-mono-tabular text-xs font-bold ${stateColor(selectedKind)}`}>
+                  {stateLabel(selectedKind)}
                 </span>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-[#C9CED8]">
+              <h2 className="font-display mt-2 text-5xl font-extrabold tracking-tight text-[#F4F4F6]">
+                {selected.name}
+              </h2>
+              <p className="mt-2.5 text-sm leading-relaxed text-[#D1D5DB]">
                 {language === 'es' ? selected.compatibilityEs : selected.compatibilityEn}
               </p>
-              <p className="mt-3 text-xs text-[#8C93A3]">
-                <strong className="font-semibold text-[#D1D5DB]">{dict.emulators.platforms}:</strong>{' '}
-                {selected.supportedPlatforms
-                  .map((id) => CONSOLES_BY_ID[id]?.shortName || id.toUpperCase())
-                  .join(' · ')}
-              </p>
+
+              {/* Runtime Executable & Dependency Details */}
+              <div className="mt-4 grid gap-3 bg-[#070709]/85 p-4 text-xs sm:grid-cols-2">
+                <div>
+                  <p className="flex items-center gap-1.5 text-xs text-[#8C93A3]">
+                    <FileTerminal className="h-3.5 w-3.5 text-[#0EA5FF]" aria-hidden="true" />
+                    <span>{language === 'es' ? 'Ruta de ejecutable' : 'Executable path'}</span>
+                  </p>
+                  <p className="font-mono-tabular mt-1 truncate text-[#E5E7EB]">
+                    {selectedRuntime?.executablePath ||
+                      (language === 'es' ? 'No detectado (modo DEMO)' : 'Not detected (DEMO mode)')}
+                  </p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1.5 text-xs text-[#8C93A3]">
+                    <ShieldAlert className="h-3.5 w-3.5 text-[#F5E100]" aria-hidden="true" />
+                    <span>{language === 'es' ? 'Dependencias' : 'Dependencies'}</span>
+                  </p>
+                  <p className="mt-1 text-[#D1D5DB]">
+                    {selected.defaultConfig.videoBackend} · SDL2/SDL3 ·{' '}
+                    {selected.supportedPlatforms.length}{' '}
+                    {language === 'es' ? 'plataformas' : 'platforms'}
+                  </p>
+                </div>
+              </div>
             </div>
 
-            <div className="mt-7 space-y-7">
-              {/* Group 1: Video */}
+            <div className="mt-6 space-y-6">
+              {/* Video */}
               <div className="space-y-4">
                 <p className="text-xs font-semibold tracking-[0.06em] text-[#F5E100]">
                   {language === 'es' ? 'Vídeo y renderizado' : 'Video & rendering'}
@@ -277,7 +382,7 @@ export function EmulatorsView({
                 </div>
               </div>
 
-              {/* Group 2: Audio & Input */}
+              {/* Audio, Input & Saves */}
               <div className="space-y-4">
                 <p className="text-xs font-semibold tracking-[0.06em] text-[#0EA5FF]">
                   {language === 'es' ? 'Audio, entrada y rutas' : 'Audio, input & paths'}
@@ -328,15 +433,11 @@ export function EmulatorsView({
                 </label>
               </div>
 
-              <p className="text-xs leading-relaxed text-[#6E7687]">
-                {dict.emulators.noteNotInstalled}
-              </p>
-
               <div className="flex flex-wrap items-center gap-3 border-t border-white/[0.08] pt-5">
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="flex h-11 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold tracking-wide text-[#070709] transition-all hover:brightness-105 active:scale-[0.98] whitespace-nowrap shrink-0"
+                  className="flex h-11 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold tracking-wide text-[#070709] transition-all hover:brightness-105 active:scale-[0.98]"
                 >
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{dict.emulators.saveConfig}</span>
@@ -344,7 +445,7 @@ export function EmulatorsView({
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="flex h-11 items-center gap-2 bg-white/[0.05] px-5 text-xs font-semibold text-[#D1D5DB] transition-colors hover:bg-white/[0.1] whitespace-nowrap shrink-0"
+                  className="flex h-11 items-center gap-2 bg-white/[0.05] px-5 text-xs font-semibold text-[#D1D5DB] transition-colors hover:bg-white/[0.1]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{dict.emulators.resetConfig}</span>

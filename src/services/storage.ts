@@ -50,6 +50,9 @@ export const DEFAULT_SETTINGS: EvoSettings = {
   autoCheckUpdates: false,
   platformMode: 'demo',
   linuxServiceUrl: DEFAULT_LINUX_SERVICE_URL,
+  profileName: 'Jugador EVO',
+  quickMenuKey: 'F1',
+  sidebarCollapsed: false,
 };
 
 export const DEFAULT_PERFORMANCE: PerformanceProfileState = {
