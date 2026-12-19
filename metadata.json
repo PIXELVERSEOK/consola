@@ -1,0 +1,6 @@
+{
+  "name": "EVO CONSOLE OS",
+  "description": "EVO Launcher 0.1.0 — Interfaz principal de consola y lanzador multiplataforma. PLAY EVERYTHING. ONE SYSTEM.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

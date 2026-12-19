@@ -1,0 +1,176 @@
+export type SectionId =
+  | 'home'
+  | 'library'
+  | 'consoles'
+  | 'emulators'
+  | 'performance'
+  | 'settings';
+
+export type Language = 'es' | 'en';
+
+export type ConsoleFamily = 'atari' | 'nintendo' | 'sega' | 'playstation' | 'xbox';
+
+export type EmulationReadiness =
+  | 'planned_retroarch'
+  | 'planned_standalone'
+  | 'experimental_future'
+  | 'native_or_stream_future';
+
+export interface ConsolePlatform {
+  id: string;
+  name: string;
+  shortName: string;
+  family: ConsoleFamily;
+  familyLabel: string;
+  years: string;
+  generation: string;
+  emulatorId: string | null;
+  readiness: EmulationReadiness;
+  statusNoteEs: string;
+  statusNoteEn: string;
+  accentColor: string;
+  monogram: string;
+}
+
+export interface SaveSlotDemo {
+  slot: number;
+  label: string;
+  timestamp: string;
+  empty: boolean;
+}
+
+export type CoverArtVariant =
+  | 'signal'
+  | 'circuit'
+  | 'horizon'
+  | 'monolith'
+  | 'strata'
+  | 'vector';
+
+export interface GameItem {
+  id: string;
+  title: string;
+  platformId: string;
+  year: number;
+  genre: string;
+  developer: string;
+  summaryEs: string;
+  summaryEn: string;
+  coverImage?: string;
+  heroImage?: string;
+  coverVariant: CoverArtVariant;
+  coverAccent: string;
+  isDemoData: true;
+  installedDemo: boolean;
+  estimatedSizeGb: number;
+  playTimeMinutes: number;
+  lastPlayedIso: string | null;
+  plannedCommand: string;
+  region: string;
+  ratingLabel: string;
+}
+
+export type EmulatorInstallStatus = 'not_installed' | 'planned_flatpak' | 'experimental';
+
+export type VideoBackend = 'Vulkan' | 'OpenGL' | 'Software';
+
+export interface EmulatorConfig {
+  videoBackend: VideoBackend;
+  internalResolution: string;
+  vsync: boolean;
+  integerScaling: boolean;
+  shaderPreset: string;
+  frameLimit: number;
+  audioLatencyMs: number;
+  savesPath: string;
+  controllerProfile: 'xbox' | 'playstation' | 'auto';
+}
+
+export interface EmulatorInfo {
+  id: string;
+  name: string;
+  plannedVersion: string;
+  status: EmulatorInstallStatus;
+  supportedPlatforms: string[];
+  compatibilityEs: string;
+  compatibilityEn: string;
+  integrationMethod: string;
+  upstreamUrl: string;
+  defaultConfig: EmulatorConfig;
+}
+
+export type PerformanceProfileId = 'silent' | 'balanced' | 'performance' | 'custom';
+
+export interface PerformanceProfileState {
+  activeProfile: PerformanceProfileId;
+  customTdpWatts: number;
+  customFpsCap: number;
+  customGovernor: 'powersave' | 'schedutil' | 'performance';
+  customFanCurve: 'quiet' | 'standard' | 'aggressive';
+}
+
+export interface EvoSettings {
+  language: Language;
+  displayScale: 'compact' | 'standard' | 'tv';
+  referenceResolution: '1920x1080' | '2560x1440' | '3840x2160';
+  reduceMotion: boolean;
+  showDemoMarkers: boolean;
+  uiVolume: number;
+  uiSoundsEnabled: boolean;
+  controllerLayout: 'xbox' | 'playstation';
+  controllerDeadzone: number;
+  rumbleEnabled: boolean;
+  libraryRootPath: string;
+  romsPath: string;
+  savesPath: string;
+  hideUninstalledDemo: boolean;
+  updateChannel: 'stable' | 'beta' | 'nightly';
+  autoCheckUpdates: boolean;
+  platformMode: 'demo' | 'linux';
+  linuxServiceUrl: string;
+}
+
+export interface BrowserHardwareProbe {
+  mode: 'browser-demo';
+  cpuLogicalCores: number | null;
+  approxRamGb: number | null;
+  gpuRenderer: string | null;
+  gpuVendor: string | null;
+  screenResolution: string;
+  devicePixelRatio: number;
+  platformHint: string;
+  userAgentSummary: string;
+  onlineStatus: boolean;
+  measuredAtIso: string;
+}
+
+export interface ConnectedGamepadInfo {
+  index: number;
+  id: string;
+  buttonsCount: number;
+  axesCount: number;
+  detectedType: 'xbox' | 'playstation' | 'generic';
+  mapping: string;
+}
+
+/**
+ * User-owned preferences persisted separately from system/runtime cache.
+ */
+export interface UserPreferencesState {
+  favoriteIds: string[];
+  emulatorConfigs: Record<string, EmulatorConfig>;
+  performance: PerformanceProfileState;
+  settings: EvoSettings;
+}
+
+/**
+ * Runtime/session history and update metadata kept separate from user preferences.
+ */
+export interface SystemRuntimeData {
+  recentGameIds: string[];
+  playTimes: Record<string, number>;
+  lastPlayedMap: Record<string, string>;
+  lastUpdateCheckIso: string | null;
+}
+
+export interface EvoPersistedState extends UserPreferencesState, SystemRuntimeData {}
