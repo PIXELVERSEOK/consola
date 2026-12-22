@@ -210,6 +210,7 @@ const VALID_AVAILABILITY_STATES = new Set<GameAvailabilityState>([
   'missing_files',
   'unavailable_offline',
   'demo_virtual',
+  'unknown',
 ]);
 
 const VALID_SOURCE_STATUSES = new Set<GameSourceStatus>([
@@ -229,9 +230,17 @@ const SOURCE_LABEL_MAP: Record<GameSourceId, string> = {
   'roms-emulator': 'ROMs y emuladores',
 };
 
+function nonNegativeInteger(value: unknown): number | null {
+  if (value === undefined) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value) || value < 0) {
+    return null;
+  }
+  return value;
+}
+
 /**
- * Validates and normalizes a raw game entry returned by the local Linux daemon.
- * Never fabricates missing installs or marks unverified entries as DEMO.
+ * Strictly validates and normalizes a raw game entry returned by the local Linux daemon.
+ * Never fabricates recordType, sourceId, verificationStatus, installState, or availabilityState.
  */
 export function parseDaemonGameItem(raw: unknown): GameItem | null {
   if (!isRecord(raw)) return null;
@@ -240,34 +249,63 @@ export function parseDaemonGameItem(raw: unknown): GameItem | null {
   const platformId = nonEmptyString(raw.platformId);
   if (!id || !title || !platformId) return null;
 
+  // 1. recordType MUST be explicitly 'DEMO' or 'REAL'
+  if (raw.recordType !== 'DEMO' && raw.recordType !== 'REAL') {
+    return null;
+  }
+  const recordType = raw.recordType;
+
+  // 2. sourceId MUST be explicitly present and known
   const rawSource = nonEmptyString(raw.sourceId) as GameSourceId | null;
-  const sourceId: GameSourceId =
-    rawSource && VALID_SOURCES.has(rawSource) && rawSource !== 'demo-catalog'
-      ? rawSource
-      : 'linux-native';
+  if (!rawSource || !VALID_SOURCES.has(rawSource)) {
+    return null;
+  }
+  if (recordType === 'REAL' && rawSource === 'demo-catalog') {
+    return null;
+  }
+  const sourceId: GameSourceId = rawSource;
 
-  // Daemon records default to REAL; never invent DEMO status for host-reported games
-  const recordType = raw.recordType === 'DEMO' ? 'DEMO' : 'REAL';
-  const rawInstall = nonEmptyString(raw.installState) as GameInstallState | null;
-  const installState: GameInstallState =
-    rawInstall && VALID_INSTALL_STATES.has(rawInstall) ? rawInstall : 'unknown';
+  // 3. verificationStatus MUST be explicitly 'REAL', 'DEMO', or 'UNVERIFIED' and consistent with recordType
+  if (
+    raw.verificationStatus !== 'DEMO' &&
+    raw.verificationStatus !== 'REAL' &&
+    raw.verificationStatus !== 'UNVERIFIED'
+  ) {
+    return null;
+  }
+  if (recordType === 'DEMO' && raw.verificationStatus === 'REAL') {
+    return null;
+  }
+  if (recordType === 'REAL' && raw.verificationStatus === 'DEMO') {
+    return null;
+  }
+  const verificationStatus: GameVerificationStatus = raw.verificationStatus;
 
-  const rawAvail = nonEmptyString(raw.availabilityState) as GameAvailabilityState | null;
-  const availabilityState: GameAvailabilityState =
-    rawAvail && VALID_AVAILABILITY_STATES.has(rawAvail)
-      ? rawAvail
-      : installState === 'installed'
-      ? 'available'
-      : 'missing_files';
+  // 4. installState: allow missing -> 'unknown', reject invalid non-empty values
+  let installState: GameInstallState;
+  if (raw.installState === undefined || raw.installState === null) {
+    installState = 'unknown';
+  } else if (
+    typeof raw.installState === 'string' &&
+    VALID_INSTALL_STATES.has(raw.installState as GameInstallState)
+  ) {
+    installState = raw.installState as GameInstallState;
+  } else {
+    return null;
+  }
 
-  const verificationStatus: GameVerificationStatus =
-    raw.verificationStatus === 'DEMO' ||
-    raw.verificationStatus === 'REAL' ||
-    raw.verificationStatus === 'UNVERIFIED'
-      ? raw.verificationStatus
-      : recordType === 'DEMO'
-      ? 'DEMO'
-      : 'REAL';
+  // 5. availabilityState: allow missing -> 'unknown' (never infer 'available'), reject invalid values
+  let availabilityState: GameAvailabilityState;
+  if (raw.availabilityState === undefined || raw.availabilityState === null) {
+    availabilityState = 'unknown';
+  } else if (
+    typeof raw.availabilityState === 'string' &&
+    VALID_AVAILABILITY_STATES.has(raw.availabilityState as GameAvailabilityState)
+  ) {
+    availabilityState = raw.availabilityState as GameAvailabilityState;
+  } else {
+    return null;
+  }
 
   const isDemoData = recordType === 'DEMO';
 
@@ -294,7 +332,7 @@ export function parseDaemonGameItem(raw: unknown): GameItem | null {
     lastPlayedIso: nonEmptyString(raw.lastPlayedIso),
     plannedCommand: nonEmptyString(raw.plannedCommand) ?? '',
     region: nonEmptyString(raw.region) ?? 'GLOBAL',
-    ratingLabel: nonEmptyString(raw.ratingLabel) ?? (isDemoData ? 'DEMO' : 'REAL'),
+    ratingLabel: nonEmptyString(raw.ratingLabel) ?? verificationStatus,
     externalId: nonEmptyString(raw.externalId),
     executablePath: nonEmptyString(raw.executablePath),
     emulatorId: nonEmptyString(raw.emulatorId),
@@ -303,7 +341,8 @@ export function parseDaemonGameItem(raw: unknown): GameItem | null {
 }
 
 /**
- * Validates and normalizes a raw source descriptor reported by the Linux daemon.
+ * Strictly validates and normalizes a raw source descriptor reported by the Linux daemon.
+ * Always preserves explicit false capability booleans and rejects invalid statuses or counts.
  */
 export function parseDaemonSourceDescriptor(raw: unknown): GameSourceDescriptor | null {
   if (!isRecord(raw)) return null;
@@ -313,21 +352,33 @@ export function parseDaemonSourceDescriptor(raw: unknown): GameSourceDescriptor 
   if (!spec) return null;
 
   const rawStatus = nonEmptyString(raw.status) as GameSourceStatus | null;
-  const status: GameSourceStatus =
-    rawStatus && VALID_SOURCE_STATUSES.has(rawStatus) ? rawStatus : 'not_detected';
+  if (!rawStatus || !VALID_SOURCE_STATUSES.has(rawStatus)) {
+    return null;
+  }
+
+  // Require explicit booleans so missing/invalid values never silently enable capabilities
+  if (typeof raw.supportsInstallCheck !== 'boolean' || typeof raw.supportsLaunch !== 'boolean') {
+    return null;
+  }
+
+  const gameCount = nonNegativeInteger(raw.gameCount);
+  const installedCount = nonNegativeInteger(raw.installedCount);
+  if (gameCount === null || installedCount === null) {
+    return null;
+  }
 
   return {
     id: spec.id,
     label: nonEmptyString(raw.label) ?? spec.label,
     kind: spec.kind,
-    status,
-    gameCount: Math.max(0, Math.floor(finiteNumber(raw.gameCount, 0))),
-    installedCount: Math.max(0, Math.floor(finiteNumber(raw.installedCount, 0))),
-    supportsInstallCheck: raw.supportsInstallCheck === true || spec.supportsInstallCheck,
-    supportsLaunch: raw.supportsLaunch === true || spec.supportsLaunch,
+    status: rawStatus,
+    gameCount,
+    installedCount,
+    supportsInstallCheck: raw.supportsInstallCheck,
+    supportsLaunch: raw.supportsLaunch,
     reason:
       nonEmptyString(raw.reason) ??
-      (status === 'available'
+      (rawStatus === 'available'
         ? 'Fuente detectada por el servicio Linux.'
         : 'Fuente no detectada en el sistema.'),
   };

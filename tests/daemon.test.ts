@@ -705,7 +705,13 @@ async function main(): Promise<void> {
       assert.equal(diag.counts.games, 3);
       assert.equal(diag.counts.emulatorsInstalled, 2);
 
-      // Performance profile persists cleanly
+      // Malformed percent-encoded gameId returns HTTP 400 instead of HTTP 500
+      const badIdResp = await fetch(`${baseUrl}/v1/games/%E0%A4%A`);
+      assert.equal(badIdResp.status, 400);
+      const badAvailResp = await fetch(`${baseUrl}/v1/games/%E0%A4%A/availability`);
+      assert.equal(badAvailResp.status, 400);
+
+      // Performance profile persists cleanly in daemon config while honestly reporting appliedToHardware=false
       const perfRes = await adapter.setPerformanceProfile({
         activeProfile: 'performance',
         customTdpWatts: 30,
@@ -713,7 +719,9 @@ async function main(): Promise<void> {
         customGovernor: 'performance',
         customFanCurve: 'aggressive',
       });
-      assert.equal(perfRes.applied, true);
+      assert.equal(perfRes.applied, false);
+      assert.equal(perfRes.persistedLocally, true);
+      assert.equal((await adapter.getPerformanceProfile()).activeProfile, 'performance');
 
       // Lost connection handling after stopping daemon
       await daemon.stop();
@@ -1398,6 +1406,667 @@ async function main(): Promise<void> {
       assert.ok(out.pid !== null && out.pid > 0);
       await new Promise((r) => setTimeout(r, 150));
       assert.ok(!fs.existsSync(markerFile), 'Shell injection must never execute when shell: false');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 18. Regression: Heroic explicit missing/escaped executable inside existing install_path
+  await runTest('Heroic marks explicit missing or escaped executable as not_installed and keeps installed duplicate', async () => {
+    const tmp = makeTempDir('heroic-regress');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const gameDir = path.join(tmp, 'epic-dir');
+      const outsideExe = path.join(tmp, 'outside.exe');
+      fs.mkdirSync(gameDir, { recursive: true });
+      makeExecutable(outsideExe);
+
+      const goodDir = path.join(tmp, 'good-epic');
+      makeExecutable(path.join(goodDir, 'Play.exe'));
+
+      const installedJson = path.join(cfg.heroicDirs[0], 'legendaryConfig', 'legendary', 'installed.json');
+      fs.mkdirSync(path.dirname(installedJson), { recursive: true });
+      fs.writeFileSync(
+        installedJson,
+        JSON.stringify({
+          MissingExe: {
+            app_name: 'MissingExe',
+            title: 'Missing Exe Game',
+            install_path: gameDir,
+            executable: 'does-not-exist.exe',
+          },
+          EscapedExe: {
+            app_name: 'EscapedExe',
+            title: 'Escaped Exe Game',
+            install_path: gameDir,
+            executable: '../outside.exe',
+          },
+          DupOne: {
+            app_name: 'DupGame',
+            title: 'Dup Installed',
+            install_path: goodDir,
+            executable: 'Play.exe',
+          },
+        }),
+        'utf8'
+      );
+
+      const flatpakJson = path.join(cfg.heroicDirs[1], 'legendaryConfig', 'legendary', 'installed.json');
+      fs.mkdirSync(path.dirname(flatpakJson), { recursive: true });
+      fs.writeFileSync(
+        flatpakJson,
+        JSON.stringify({
+          DupTwo: {
+            app_name: 'DupGame',
+            title: 'Dup Overwrite',
+            install_path: goodDir,
+            executable: 'missing.exe',
+          },
+        }),
+        'utf8'
+      );
+
+      const res = await new HeroicProvider().scan({
+        config: cfg,
+        logger: makeSilentLogger(),
+        commandRunner: emptyRunner,
+        emulators: [],
+      });
+
+      const missing = res.games.find((g) => g.id === 'heroic-legendary-missingexe');
+      const escaped = res.games.find((g) => g.id === 'heroic-legendary-escapedexe');
+      const dup = res.games.find((g) => g.id === 'heroic-legendary-dupgame');
+
+      assert.equal(missing?.installState, 'not_installed');
+      assert.equal(missing?.availabilityState, 'missing_files');
+      assert.equal(escaped?.installState, 'not_installed');
+      assert.equal(escaped?.executablePath, null);
+      assert.equal(dup?.installState, 'installed');
+      assert.equal(dup?.title, 'Dup Installed');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 19. Regression: Lutris rejects dir-as-exe, checks +x for linux runner, accepts non-exec file for wine
+  await runTest('Lutris rejects directory as exe, enforces +x for linux runner, and allows non-exec Windows exe for wine', async () => {
+    const tmp = makeTempDir('lutris-regress');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const gamesDir = path.join(cfg.lutrisDirs[0], 'games');
+      const fakeDirExe = path.join(tmp, 'dir-as-exe');
+      const wineExe = path.join(tmp, 'game.exe');
+      const linuxNonExec = path.join(tmp, 'linux-noexec');
+      fs.mkdirSync(gamesDir, { recursive: true });
+      fs.mkdirSync(fakeDirExe, { recursive: true });
+      fs.writeFileSync(wineExe, 'MZ', 'utf8');
+      fs.writeFileSync(linuxNonExec, '#!/bin/sh\n', 'utf8');
+      if (process.platform !== 'win32') {
+        fs.chmodSync(wineExe, 0o644);
+        fs.chmodSync(linuxNonExec, 0o644);
+      }
+
+      fs.writeFileSync(
+        path.join(gamesDir, 'dir-exe.yml'),
+        `name: Dir As Exe\nslug: dir-exe\nrunner: wine\ngame:\n  exe: "${fakeDirExe}"\n`,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(gamesDir, 'wine-ok.yml'),
+        `name: Wine Valid\nslug: wine-ok\nrunner: wine\ngame:\n  exe: "${wineExe}"\n`,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(gamesDir, 'linux-bad.yml'),
+        `name: Linux NonExec\nslug: linux-bad\nrunner: linux\ngame:\n  exe: "${linuxNonExec}"\n`,
+        'utf8'
+      );
+
+      const res = await new LutrisProvider().scan({
+        config: cfg,
+        logger: makeSilentLogger(),
+        commandRunner: emptyRunner,
+        emulators: [],
+      });
+
+      assert.equal(res.games.find((g) => g.id === 'lutris-dir-exe')?.installState, 'not_installed');
+      assert.equal(res.games.find((g) => g.id === 'lutris-wine-ok')?.installState, 'installed');
+      if (process.platform !== 'win32') {
+        assert.equal(res.games.find((g) => g.id === 'lutris-linux-bad')?.installState, 'not_installed');
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 20. Regression: Steam deduplicates symlinked roots in libraryDirs count
+  await runTest('Steam provider deduplicates symlinked Steam roots via realpathSync', async () => {
+    if (process.platform === 'win32') return;
+    const tmp = makeTempDir('steam-symlink');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const realSteamRoot = path.join(tmp, 'real-steam');
+      const linkSteamRoot = path.join(tmp, 'link-steam');
+      const steamapps = path.join(realSteamRoot, 'steamapps');
+      fs.mkdirSync(path.join(steamapps, 'common', 'Portal'), { recursive: true });
+      fs.writeFileSync(
+        path.join(steamapps, 'appmanifest_400.acf'),
+        `"AppState"\n{\n  "appid" "400"\n  "name" "Portal"\n  "StateFlags" "4"\n  "installdir" "Portal"\n}\n`,
+        'utf8'
+      );
+      fs.symlinkSync(realSteamRoot, linkSteamRoot);
+      cfg.steamDirs = [realSteamRoot, linkSteamRoot];
+
+      const res = await new SteamProvider().scan({
+        config: cfg,
+        logger: makeSilentLogger(),
+        commandRunner: emptyRunner,
+        emulators: [],
+      });
+      assert.equal(res.games.length, 1);
+      assert.ok(res.source.reason.includes('1 biblioteca(s)'), `Unexpected reason: ${res.source.reason}`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 21. Regression: Non-ASCII / symbol-only ROM filenames do not collide
+  await runTest('ROM scanner generates distinct deterministic IDs for non-ASCII and symbol-only filenames', async () => {
+    const tmp = makeTempDir('rom-unicode');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const nesDir = path.join(cfg.romDirs[0].path, 'nes');
+      fs.mkdirSync(nesDir, { recursive: true });
+      fs.writeFileSync(path.join(nesDir, '日本語.nes'), 'jp', 'utf8');
+      fs.writeFileSync(path.join(nesDir, '한국어.nes'), 'kr', 'utf8');
+      fs.writeFileSync(path.join(nesDir, '!!!.nes'), 'sym', 'utf8');
+
+      const res = await new RomScannerProvider().scan({
+        config: cfg,
+        logger: makeSilentLogger(),
+        commandRunner: emptyRunner,
+        emulators: [],
+      });
+      assert.equal(res.games.length, 3);
+      assert.equal(new Set(res.games.map((g) => g.id)).size, 3);
+      assert.ok(res.games.every((g) => g.id.startsWith('rom-nes-item-')));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 22. Regression: Strict sysfs parsing rejects corrupt/partial values and supports AMD/NVIDIA
+  await runTest('Hardware probe rejects corrupt sysfs strings returning null and reads AMD/NVIDIA hwmon safely', () => {
+    const tmp = makeTempDir('sysfs-corrupt');
+    try {
+      const amdCard = path.join(tmp, 'class', 'drm', 'card0');
+      const amdHwmon = path.join(amdCard, 'device', 'hwmon', 'hwmon0');
+      const nvHwmon = path.join(tmp, 'class', 'hwmon', 'hwmon2');
+      fs.mkdirSync(amdHwmon, { recursive: true });
+      fs.mkdirSync(nvHwmon, { recursive: true });
+
+      fs.writeFileSync(path.join(amdCard, 'device', 'vendor'), '0x1002\n', 'utf8');
+      fs.writeFileSync(path.join(amdCard, 'device', 'gpu_busy_percent'), '50%garbage\n', 'utf8');
+      fs.writeFileSync(path.join(amdHwmon, 'temp1_input'), '42abc\n', 'utf8');
+      fs.writeFileSync(path.join(amdHwmon, 'power1_average'), '-5000\n', 'utf8');
+      fs.writeFileSync(path.join(amdHwmon, 'fan1_input'), 'not-a-number\n', 'utf8');
+
+      fs.writeFileSync(path.join(nvHwmon, 'name'), 'nouveau\n', 'utf8');
+      fs.writeFileSync(path.join(nvHwmon, 'temp1_input'), '64250\n', 'utf8');
+
+      const snap = probeSystemHardwareWithOptions({
+        sysfsRoot: tmp,
+        sampler: new HardwareTelemetrySampler(),
+        forceLinuxProbe: true,
+        nowMs: 1000,
+        cpuSample: { idle: 100, total: 200, timestampMs: 1000 },
+      });
+
+      const amd = snap.gpus.find((g) => g.vendor === 'amd');
+      const nv = snap.gpus.find((g) => g.vendor === 'nvidia');
+      assert.equal(amd?.usagePct, null);
+      assert.equal(amd?.tempC, null);
+      assert.equal(amd?.powerWatts, null);
+      assert.equal(nv?.tempC, 64.3);
+      assert.equal(snap.sensors.fanRpm, null);
+      assert.equal(snap.sensors.gpuTempC, 64.3);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 23. Regression: CLI rejects invalid --port and preserves malformed daemon.json on startup
+  await runTest('Daemon CLI rejects invalid --port and does not overwrite malformed daemon.json', async () => {
+    const tmp = makeTempDir('cli-config');
+    try {
+      const cfgPath = path.join(tmp, 'daemon.json');
+      const brokenJson = '{ "romDirs": ["/keep/me", }';
+      fs.writeFileSync(cfgPath, brokenJson, 'utf8');
+
+      const tsxCli = path.resolve('node_modules', 'tsx', 'dist', 'cli.mjs');
+      let portFailed = false;
+      try {
+        execFileSync(process.execPath, [tsxCli, 'daemon/index.ts', '--port', '80'], { stdio: 'pipe' });
+      } catch {
+        portFailed = true;
+      }
+      assert.equal(portFailed, true);
+
+      const child = spawn(
+        process.execPath,
+        [tsxCli, 'daemon/index.ts', '--config', cfgPath, '--port', '47692'],
+        { stdio: 'pipe' }
+      );
+      try {
+        let up = false;
+        for (let i = 0; i < 30; i += 1) {
+          await new Promise((r) => setTimeout(r, 150));
+          try {
+            const resp = await fetch('http://127.0.0.1:47692/v1/status');
+            if (resp.ok) {
+              up = true;
+              break;
+            }
+          } catch {
+            // booting
+          }
+        }
+        assert.equal(up, true, 'Daemon should still boot with defaults when daemon.json is malformed');
+      } finally {
+        child.kill('SIGTERM');
+        await new Promise((resolve) => child.once('exit', () => resolve(null)));
+      }
+
+      assert.equal(fs.readFileSync(cfgPath, 'utf8'), brokenJson, 'Malformed daemon.json must never be overwritten');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 24. Regression: CheckAvailability rejects directory-as-ROM and disappeared non-Flatpak emulator
+  await runTest('SafeGameLauncher checkAvailability rejects directory-as-ROM and missing system emulator binary', () => {
+    const tmp = makeTempDir('avail-regress');
+    try {
+      const cfg = makeBaseConfig(tmp);
+      const fakeRomDir = path.join(cfg.romDirs[0].path, 'ps2', 'NotAFile.iso');
+      const realRom = path.join(cfg.romDirs[0].path, 'ps2', 'RealGame.iso');
+      fs.mkdirSync(fakeRomDir, { recursive: true });
+      fs.writeFileSync(realRom, 'iso', 'utf8');
+
+      const launcher = new SafeGameLauncher(makeSilentLogger());
+      const baseGame = {
+        id: 'rom-ps2-test',
+        title: 'Test',
+        platformId: 'ps2',
+        recordType: 'REAL' as const,
+        installState: 'installed' as const,
+        availabilityState: 'available' as const,
+        sourceId: 'roms-emulator' as const,
+        year: 0,
+        genre: 'ROM',
+        developer: 'PCSX2',
+        summaryEs: '',
+        summaryEn: '',
+        coverVariant: 'monolith' as const,
+        coverAccent: '#0EA5FF',
+        verificationStatus: 'REAL' as const,
+        isDemoData: false,
+        installedDemo: false,
+        estimatedSizeGb: 0,
+        playTimeMinutes: 0,
+        lastPlayedIso: null,
+        plannedCommand: '',
+        region: 'GLOBAL',
+        ratingLabel: 'PS2',
+        executablePath: fakeRomDir,
+        emulatorId: 'pcsx2',
+      };
+
+      const dirCheck = launcher.checkAvailability(baseGame, [], cfg);
+      assert.equal(dirCheck.available, false);
+      assert.equal(dirCheck.launchState, 'invalid_path');
+
+      const missingBinCheck = launcher.checkAvailability(
+        { ...baseGame, executablePath: realRom },
+        [{ emulatorId: 'pcsx2', installed: true, detectedVersion: '2.0', executablePath: path.join(tmp, 'gone'), source: 'system', reason: 'ok' }],
+        cfg
+      );
+      assert.equal(missingBinCheck.available, false);
+      assert.equal(missingBinCheck.launchState, 'missing_emulator');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 25. Phase 2.2: Staging upgrade & failure preservation (missing deps, missing files, skip-copy)
+  await runTest('install.sh stages upgrades safely, preserves prior runtime/config/logs on failure, and cleans temp dirs', () => {
+    if (process.platform === 'win32') return;
+    const tmp = makeTempDir('stage-upgrade');
+    const copyCheckout = (dest: string, opts?: { omitTypes?: boolean; omitEsbuild?: boolean }) => {
+      fs.mkdirSync(path.join(dest, 'src'), { recursive: true });
+      fs.cpSync('daemon', path.join(dest, 'daemon'), { recursive: true });
+      if (!opts?.omitTypes) {
+        fs.cpSync('src/types', path.join(dest, 'src', 'types'), { recursive: true });
+      }
+      fs.copyFileSync('package.json', path.join(dest, 'package.json'));
+      if (fs.existsSync('package-lock.json')) {
+        fs.copyFileSync('package-lock.json', path.join(dest, 'package-lock.json'));
+      }
+      fs.mkdirSync(path.join(dest, 'node_modules'), { recursive: true });
+      const pkgs = opts?.omitEsbuild
+        ? ['tsx', 'get-tsconfig', 'resolve-pkg-maps']
+        : ['tsx', 'esbuild', '@esbuild', 'get-tsconfig', 'resolve-pkg-maps'];
+      for (const pkg of pkgs) {
+        if (fs.existsSync(path.join('node_modules', pkg))) {
+          fs.cpSync(path.join('node_modules', pkg), path.join(dest, 'node_modules', pkg), { recursive: true });
+        }
+      }
+    };
+    const listLeftovers = (parent: string) =>
+      fs.existsSync(parent)
+        ? fs.readdirSync(parent).filter((n) => n.startsWith('.evo-install-stage.') || n.startsWith('.evo-install-backup.'))
+        : [];
+
+    try {
+      const checkoutV1 = path.join(tmp, 'checkout-v1');
+      const checkoutV2 = path.join(tmp, 'checkout-v2');
+      const checkoutNoDeps = path.join(tmp, 'checkout-nodeps');
+      const checkoutNoTypes = path.join(tmp, 'checkout-notypes');
+      const xdgData = path.join(tmp, 'data');
+      const xdgConfig = path.join(tmp, 'config');
+      const xdgState = path.join(tmp, 'state');
+      const appDir = path.join(xdgData, 'evo-console-os');
+      const cfgFile = path.join(xdgConfig, 'evo-console-os', 'daemon.json');
+      const logFile = path.join(xdgState, 'evo-console-os', 'daemon.log');
+      const env = {
+        ...process.env,
+        XDG_DATA_HOME: xdgData,
+        XDG_CONFIG_HOME: xdgConfig,
+        XDG_STATE_HOME: xdgState,
+        EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+      };
+
+      // Install v1 with marker
+      copyCheckout(checkoutV1);
+      fs.writeFileSync(path.join(checkoutV1, 'daemon', 'version-marker.txt'), 'v1-intact', 'utf8');
+      execFileSync('bash', [path.join(checkoutV1, 'daemon', 'install.sh')], { env, stdio: 'pipe' });
+      assert.equal(fs.readFileSync(path.join(appDir, 'daemon', 'version-marker.txt'), 'utf8'), 'v1-intact');
+
+      // User config and logs created after v1 install
+      fs.writeFileSync(cfgFile, '{"custom":true}', 'utf8');
+      fs.writeFileSync(logFile, 'boot-log-entry\n', 'utf8');
+
+      // Failed update: missing esbuild in checkout -> v1 runtime, config & logs MUST stay intact
+      copyCheckout(checkoutNoDeps, { omitEsbuild: true });
+      fs.writeFileSync(path.join(checkoutNoDeps, 'daemon', 'version-marker.txt'), 'broken-nodeps', 'utf8');
+      assert.throws(() => execFileSync('bash', [path.join(checkoutNoDeps, 'daemon', 'install.sh')], { env, stdio: 'pipe' }));
+      assert.equal(fs.readFileSync(path.join(appDir, 'daemon', 'version-marker.txt'), 'utf8'), 'v1-intact');
+      assert.equal(fs.readFileSync(cfgFile, 'utf8'), '{"custom":true}');
+      assert.equal(fs.readFileSync(logFile, 'utf8'), 'boot-log-entry\n');
+      assert.deepEqual(listLeftovers(xdgData), []);
+
+      // Failed update: missing src/types (staging failure) -> v1 runtime intact, zero leftovers
+      copyCheckout(checkoutNoTypes, { omitTypes: true });
+      fs.writeFileSync(path.join(checkoutNoTypes, 'daemon', 'version-marker.txt'), 'broken-notypes', 'utf8');
+      assert.throws(() => execFileSync('bash', [path.join(checkoutNoTypes, 'daemon', 'install.sh')], { env, stdio: 'pipe' }));
+      assert.equal(fs.readFileSync(path.join(appDir, 'daemon', 'version-marker.txt'), 'utf8'), 'v1-intact');
+      assert.deepEqual(listLeftovers(xdgData), []);
+
+      // Valid upgrade to v2 with EVO_SKIP_NODE_MODULES_COPY=1 reusing existing v1 node_modules in staging
+      copyCheckout(checkoutV2, { omitEsbuild: true });
+      fs.writeFileSync(path.join(checkoutV2, 'daemon', 'version-marker.txt'), 'v2-upgraded', 'utf8');
+      execFileSync('bash', [path.join(checkoutV2, 'daemon', 'install.sh')], {
+        env: { ...env, EVO_SKIP_NODE_MODULES_COPY: '1' },
+        stdio: 'pipe',
+      });
+      assert.equal(fs.readFileSync(path.join(appDir, 'daemon', 'version-marker.txt'), 'utf8'), 'v2-upgraded');
+      assert.ok(fs.existsSync(path.join(appDir, 'node_modules', 'esbuild')));
+      assert.equal(fs.readFileSync(cfgFile, 'utf8'), '{"custom":true}');
+      assert.equal(fs.readFileSync(logFile, 'utf8'), 'boot-log-entry\n');
+      assert.deepEqual(listLeftovers(xdgData), []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 26. Phase 2.2: Real post-swap rollback when activation fails (upgrade & fresh install)
+  await runTest('install.sh rolls back APP_DIR and systemd unit on post-swap systemctl failure without fake hooks', () => {
+    if (process.platform === 'win32') return;
+    const tmp = makeTempDir('rollback');
+    const copyCheckout = (dest: string, marker: string) => {
+      fs.mkdirSync(path.join(dest, 'src'), { recursive: true });
+      fs.cpSync('daemon', path.join(dest, 'daemon'), { recursive: true });
+      fs.cpSync('src/types', path.join(dest, 'src', 'types'), { recursive: true });
+      fs.copyFileSync('package.json', path.join(dest, 'package.json'));
+      fs.mkdirSync(path.join(dest, 'node_modules'), { recursive: true });
+      for (const pkg of ['tsx', 'esbuild', '@esbuild', 'get-tsconfig', 'resolve-pkg-maps']) {
+        if (fs.existsSync(path.join('node_modules', pkg))) {
+          fs.cpSync(path.join('node_modules', pkg), path.join(dest, 'node_modules', pkg), { recursive: true });
+        }
+      }
+      fs.writeFileSync(path.join(dest, 'daemon', 'version-marker.txt'), marker, 'utf8');
+    };
+    const listLeftovers = (parent: string) =>
+      fs.existsSync(parent)
+        ? fs.readdirSync(parent).filter((n) => n.startsWith('.evo-install-stage.') || n.startsWith('.evo-install-backup.'))
+        : [];
+
+    try {
+      const fakeBin = path.join(tmp, 'fake-bin');
+      makeExecutable(
+        path.join(fakeBin, 'systemctl'),
+        '#!/usr/bin/env bash\nif [ "${2:-}" = "enable" ]; then exit 1; fi\nexit 0\n'
+      );
+
+      // Case A: Upgrade rollback restores v1 runtime AND v1 unit file
+      const checkoutV1 = path.join(tmp, 'checkout-v1');
+      const checkoutV2 = path.join(tmp, 'checkout-v2');
+      copyCheckout(checkoutV1, 'v1-original');
+      copyCheckout(checkoutV2, 'v2-bad-activation');
+
+      const xdgData = path.join(tmp, 'data');
+      const xdgConfig = path.join(tmp, 'config');
+      const xdgState = path.join(tmp, 'state');
+      const appDir = path.join(xdgData, 'evo-console-os');
+      const unitFile = path.join(xdgConfig, 'systemd', 'user', 'evo-daemon.service');
+      const cfgFile = path.join(xdgConfig, 'evo-console-os', 'daemon.json');
+      const logFile = path.join(xdgState, 'evo-console-os', 'daemon.log');
+      const baseEnv = { ...process.env, XDG_DATA_HOME: xdgData, XDG_CONFIG_HOME: xdgConfig, XDG_STATE_HOME: xdgState };
+
+      execFileSync('bash', [path.join(checkoutV1, 'daemon', 'install.sh')], {
+        env: { ...baseEnv, EVO_SYSTEMD_SKIP_SYSTEMCTL: '1' },
+        stdio: 'pipe',
+      });
+      const v1UnitWithTag = `${fs.readFileSync(unitFile, 'utf8')}# v1-unit-marker\n`;
+      fs.writeFileSync(unitFile, v1UnitWithTag, 'utf8');
+      fs.writeFileSync(cfgFile, '{"keep":1}', 'utf8');
+      fs.writeFileSync(logFile, 'keep-log\n', 'utf8');
+
+      assert.throws(() =>
+        execFileSync('bash', [path.join(checkoutV2, 'daemon', 'install.sh')], {
+          env: { ...baseEnv, PATH: `${fakeBin}:${process.env.PATH || ''}` },
+          stdio: 'pipe',
+        })
+      );
+      assert.equal(fs.readFileSync(path.join(appDir, 'daemon', 'version-marker.txt'), 'utf8'), 'v1-original');
+      assert.equal(fs.readFileSync(unitFile, 'utf8'), v1UnitWithTag);
+      assert.equal(fs.readFileSync(cfgFile, 'utf8'), '{"keep":1}');
+      assert.equal(fs.readFileSync(logFile, 'utf8'), 'keep-log\n');
+      assert.deepEqual(listLeftovers(xdgData), []);
+
+      // Case B: Fresh install rollback leaves no APP_DIR and no orphan unit file
+      const freshData = path.join(tmp, 'fresh-data');
+      const freshConfig = path.join(tmp, 'fresh-config');
+      const freshState = path.join(tmp, 'fresh-state');
+      assert.throws(() =>
+        execFileSync('bash', [path.join(checkoutV2, 'daemon', 'install.sh')], {
+          env: {
+            ...process.env,
+            PATH: `${fakeBin}:${process.env.PATH || ''}`,
+            XDG_DATA_HOME: freshData,
+            XDG_CONFIG_HOME: freshConfig,
+            XDG_STATE_HOME: freshState,
+          },
+          stdio: 'pipe',
+        })
+      );
+      assert.ok(!fs.existsSync(path.join(freshData, 'evo-console-os')));
+      assert.ok(!fs.existsSync(path.join(freshConfig, 'systemd', 'user', 'evo-daemon.service')));
+      assert.deepEqual(listLeftovers(freshData), []);
+
+      // Case C: Failure during the swap itself (moving staging -> APP_DIR) restores v1 runtime & unit cleanly
+      const realMv = execFileSync('which', ['mv'], { encoding: 'utf8' }).trim();
+      const fakeMvBin = path.join(tmp, 'fake-mv-bin');
+      makeExecutable(
+        path.join(fakeMvBin, 'mv'),
+        `#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ "$arg" == *".evo-install-stage."* ]]; then
+    exit 1
+  fi
+done
+exec "${realMv}" "$@"
+`
+      );
+      assert.throws(() =>
+        execFileSync('bash', [path.join(checkoutV2, 'daemon', 'install.sh')], {
+          env: {
+            ...baseEnv,
+            PATH: `${fakeMvBin}:${process.env.PATH || ''}`,
+            EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+          },
+          stdio: 'pipe',
+        })
+      );
+      assert.equal(fs.readFileSync(path.join(appDir, 'daemon', 'version-marker.txt'), 'utf8'), 'v1-original');
+      assert.equal(fs.readFileSync(unitFile, 'utf8'), v1UnitWithTag);
+      assert.equal(fs.readFileSync(cfgFile, 'utf8'), '{"keep":1}');
+      assert.equal(fs.readFileSync(logFile, 'utf8'), 'keep-log\n');
+      assert.deepEqual(listLeftovers(xdgData), []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // 27. Phase 2.2: Shared path safety guards reject dangerous targets in install.sh and uninstall.sh
+  await runTest('path_guard rejects unsafe EVO_APP_DIR targets in both install.sh and uninstall.sh without deleting sentinels', () => {
+    if (process.platform === 'win32') return;
+    const tmp = makeTempDir('path-guard');
+    try {
+      const repoRoot = process.cwd();
+      const fakeHome = path.join(tmp, 'home');
+      const xdgData = path.join(tmp, 'xdg-data');
+      const xdgConfig = path.join(tmp, 'xdg-config');
+      const xdgState = path.join(tmp, 'xdg-state');
+      const realTarget = path.join(tmp, 'real-target');
+      const symlinkTarget = path.join(tmp, 'symlink-app');
+      const brokenSymlink = path.join(tmp, 'broken-symlink-app');
+      const etcSymlink = path.join(tmp, 'link-to-etc');
+      const sentinel = path.join(realTarget, 'sentinel.txt');
+      const homeSentinel = path.join(fakeHome, 'home-sentinel.txt');
+      const siblingSentinel = path.join(xdgData, 'unrelated-user-file.txt');
+      fs.mkdirSync(fakeHome, { recursive: true });
+      fs.mkdirSync(xdgData, { recursive: true });
+      fs.mkdirSync(realTarget, { recursive: true });
+      fs.writeFileSync(sentinel, 'do-not-delete', 'utf8');
+      fs.writeFileSync(homeSentinel, 'keep-home', 'utf8');
+      fs.writeFileSync(siblingSentinel, 'keep-sibling', 'utf8');
+      fs.symlinkSync(realTarget, symlinkTarget);
+      fs.symlinkSync(path.join(tmp, 'does-not-exist'), brokenSymlink);
+      fs.symlinkSync('/etc', etcSymlink);
+
+      const unsafeDirs = [
+        '   ',
+        '/',
+        fakeHome,
+        path.dirname(fakeHome), // ancestor of HOME
+        xdgData,
+        repoRoot,
+        path.dirname(repoRoot), // ancestor of checkout
+        path.join(repoRoot, 'daemon'),
+        path.join(repoRoot, 'daemon', '..'), // dotdot resolving to checkout
+        '/etc/evo-test',
+        path.join(etcSymlink, 'evo-test'), // symlink resolving into critical /etc
+        symlinkTarget,
+        brokenSymlink,
+      ];
+
+      for (const script of ['daemon/install.sh', 'daemon/uninstall.sh']) {
+        for (const badDir of unsafeDirs) {
+          let failed = false;
+          try {
+            execFileSync('bash', [script], {
+              env: {
+                ...process.env,
+                HOME: fakeHome,
+                XDG_DATA_HOME: xdgData,
+                XDG_CONFIG_HOME: xdgConfig,
+                XDG_STATE_HOME: xdgState,
+                EVO_APP_DIR: badDir,
+                EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+              },
+              stdio: 'pipe',
+            });
+          } catch {
+            failed = true;
+          }
+          assert.equal(failed, true, `${script} should reject unsafe EVO_APP_DIR="${badDir}"`);
+        }
+
+        // Calling from inside target dir itself must also be rejected
+        let failedCwd = false;
+        try {
+          execFileSync('bash', [path.resolve(script)], {
+            cwd: realTarget,
+            env: {
+              ...process.env,
+              HOME: fakeHome,
+              XDG_DATA_HOME: xdgData,
+              XDG_CONFIG_HOME: xdgConfig,
+              XDG_STATE_HOME: xdgState,
+              EVO_APP_DIR: realTarget,
+              EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+            },
+            stdio: 'pipe',
+          });
+        } catch {
+          failedCwd = true;
+        }
+        assert.equal(failedCwd, true, `${script} should reject EVO_APP_DIR equal to caller CWD`);
+      }
+
+      // All sentinels must remain untouched
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'do-not-delete');
+      assert.equal(fs.readFileSync(homeSentinel, 'utf8'), 'keep-home');
+      assert.equal(fs.readFileSync(siblingSentinel, 'utf8'), 'keep-sibling');
+
+      // Legitimate install + normal uninstall preserves config, logs & unrelated sibling file
+      const safeAppDir = path.join(xdgData, 'evo-console-os');
+      const cfgFile = path.join(xdgConfig, 'evo-console-os', 'daemon.json');
+      const logFile = path.join(xdgState, 'evo-console-os', 'daemon.log');
+      const safeEnv = {
+        ...process.env,
+        HOME: fakeHome,
+        XDG_DATA_HOME: xdgData,
+        XDG_CONFIG_HOME: xdgConfig,
+        XDG_STATE_HOME: xdgState,
+        EVO_APP_DIR: safeAppDir,
+        EVO_SYSTEMD_SKIP_SYSTEMCTL: '1',
+      };
+      execFileSync('bash', ['daemon/install.sh'], { env: safeEnv, stdio: 'pipe' });
+      fs.writeFileSync(cfgFile, '{"preserved":true}', 'utf8');
+      fs.writeFileSync(logFile, 'preserved-log\n', 'utf8');
+      execFileSync('bash', ['daemon/uninstall.sh'], { env: safeEnv, stdio: 'pipe' });
+      assert.ok(!fs.existsSync(safeAppDir));
+      assert.equal(fs.readFileSync(cfgFile, 'utf8'), '{"preserved":true}');
+      assert.equal(fs.readFileSync(logFile, 'utf8'), 'preserved-log\n');
+      assert.equal(fs.readFileSync(siblingSentinel, 'utf8'), 'keep-sibling');
+
+      // --purge removes config & logs while keeping unrelated sibling file untouched
+      execFileSync('bash', ['daemon/uninstall.sh', '--purge'], { env: safeEnv, stdio: 'pipe' });
+      assert.ok(!fs.existsSync(cfgFile));
+      assert.ok(!fs.existsSync(logFile));
+      assert.equal(fs.readFileSync(siblingSentinel, 'utf8'), 'keep-sibling');
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

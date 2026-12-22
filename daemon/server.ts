@@ -430,7 +430,13 @@ export class EvoDaemonServer {
       // GET /v1/games/:id/availability
       const availMatch = pathname.match(/^\/v1\/games\/([^/]+)\/availability$/);
       if (method === 'GET' && availMatch) {
-        const gameId = decodeURIComponent(availMatch[1]);
+        let gameId: string;
+        try {
+          gameId = decodeURIComponent(availMatch[1]);
+        } catch {
+          sendJson(res, 400, { error: 'gameId con codificación URL inválida.' }, origin, this.config);
+          return;
+        }
         const game = this.state.games.find((g) => g.id === gameId);
         const result = this.launcher.checkAvailability(
           game,
@@ -446,7 +452,13 @@ export class EvoDaemonServer {
       // GET /v1/games/:id
       const singleGameMatch = pathname.match(/^\/v1\/games\/([^/]+)$/);
       if (method === 'GET' && singleGameMatch) {
-        const gameId = decodeURIComponent(singleGameMatch[1]);
+        let gameId: string;
+        try {
+          gameId = decodeURIComponent(singleGameMatch[1]);
+        } catch {
+          sendJson(res, 400, { error: 'gameId con codificación URL inválida.' }, origin, this.config);
+          return;
+        }
         const game = this.state.games.find((g) => g.id === gameId);
         if (!game) {
           sendJson(res, 404, { error: 'Juego no encontrado en el catálogo local.' }, origin, this.config);

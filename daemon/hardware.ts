@@ -114,31 +114,38 @@ function parseOsRelease(): string {
   return `Linux ${os.release()}`;
 }
 
-function parseMilliTemp(raw: string | null): number | null {
+function parseStrictInt(raw: string | null): number | null {
   if (!raw) return null;
-  const milli = Number.parseInt(raw.trim(), 10);
-  if (!Number.isFinite(milli) || milli <= 0 || milli >= 150000) return null;
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) return null;
+  const val = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(val) ? val : null;
+}
+
+function parseMilliTemp(raw: string | null): number | null {
+  const milli = parseStrictInt(raw);
+  if (milli === null || milli <= 0 || milli >= 150000) return null;
   return Number((milli / 1000).toFixed(1));
 }
 
 function parseMicroWatts(raw: string | null): number | null {
-  if (!raw) return null;
-  const micro = Number.parseInt(raw.trim(), 10);
-  if (!Number.isFinite(micro) || micro <= 0 || micro >= 1_000_000_000) return null;
+  const micro = parseStrictInt(raw);
+  if (micro === null || micro <= 0 || micro >= 1_000_000_000) return null;
   return Number((micro / 1_000_000).toFixed(1));
 }
 
 function parsePercent(raw: string | null): number | null {
   if (!raw) return null;
-  const val = Number.parseFloat(raw.trim());
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
+  const val = Number.parseFloat(trimmed);
   if (!Number.isFinite(val) || val < 0 || val > 100) return null;
   return Number(val.toFixed(1));
 }
 
 function parseFreqMhz(raw: string | null): number | null {
-  if (!raw) return null;
-  const val = Number.parseInt(raw.trim(), 10);
-  if (!Number.isFinite(val) || val <= 0 || val > 10000) return null;
+  const val = parseStrictInt(raw);
+  if (val === null || val <= 0 || val > 10000) return null;
   return val;
 }
 
@@ -171,22 +178,16 @@ function readHwmonMetrics(
     parseMicroWatts(safeReadTextSync(path.join(hwmonDir, 'power1_input')));
 
   if (powerWatts === null) {
-    const rawEnergy = safeReadTextSync(path.join(hwmonDir, 'energy1_input'));
-    if (rawEnergy) {
-      const microJoules = Number.parseInt(rawEnergy.trim(), 10);
-      if (Number.isFinite(microJoules) && microJoules >= 0) {
-        powerWatts = sampler.sampleEnergyWatts(hwmonDir, { microJoules, timestampMs: nowMs });
-      }
+    const microJoules = parseStrictInt(safeReadTextSync(path.join(hwmonDir, 'energy1_input')));
+    if (microJoules !== null && microJoules >= 0) {
+      powerWatts = sampler.sampleEnergyWatts(hwmonDir, { microJoules, timestampMs: nowMs });
     }
   }
 
   let fanRpm: number | null = null;
-  const rawFan = safeReadTextSync(path.join(hwmonDir, 'fan1_input'))?.trim();
-  if (rawFan) {
-    const rpm = Number.parseInt(rawFan, 10);
-    if (Number.isFinite(rpm) && rpm >= 0 && rpm < 20000) {
-      fanRpm = rpm;
-    }
+  const rpm = parseStrictInt(safeReadTextSync(path.join(hwmonDir, 'fan1_input')));
+  if (rpm !== null && rpm >= 0 && rpm < 20000) {
+    fanRpm = rpm;
   }
 
   return { tempC, powerWatts, fanRpm };

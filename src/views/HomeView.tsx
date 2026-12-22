@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  Clock,
   Cpu,
   Gamepad2,
   Heart,
@@ -23,6 +24,7 @@ import { EMULATORS_BY_ID } from '../data/emulators';
 import { getGameVerificationStatus, resolveGameMedia } from '../services/mediaResolver';
 import { GameCover } from '../components/GameCover';
 import { FAMILY_VISUAL_THEME, FamilyGlyph } from '../components/EvoIdentity';
+import { ConsoleButton, ConsoleSectionHeader } from '../components/ConsolePrimitives';
 
 interface HomeViewProps {
   games: GameItem[];
@@ -66,7 +68,7 @@ export function HomeView({
   language,
   dict,
   activeProfile,
-  gamepads,
+  gamepads: _gamepads,
   showDemoMarkers,
   connection,
   emulatorStatuses,
@@ -94,9 +96,20 @@ export function HomeView({
     : '0.0';
   const featuredIsFav = featured ? favoriteIds.includes(featured.id) : false;
 
+  const spotlightStripGames = (recentGames.length > 0 ? recentGames : games).slice(0, 5);
+
   const quickConsoles = QUICK_CONSOLE_IDS.map((id) => CONSOLES_BY_ID[id]).filter(
     Boolean
   );
+
+  // Honest count unit based on actual data mode rather than hardcoding "demo"
+  const demoGamesCount = games.filter((g) => getGameVerificationStatus(g) === 'DEMO').length;
+  const allAreDemo = games.length > 0 && demoGamesCount === games.length;
+  const libraryCountUnit = allAreDemo
+    ? dict.verification.DEMO.toLowerCase()
+    : language === 'es'
+    ? 'títulos'
+    : 'titles';
 
   // Derive recently used emulators strictly from recent games
   const statusByEmuId = Object.fromEntries(
@@ -132,109 +145,137 @@ export function HomeView({
   };
 
   const featuredBanner = featured ? resolveGameMedia(featured, 'banner') : null;
-  const featuredTheme = FAMILY_VISUAL_THEME[featuredPlatform?.family || 'playstation'];
+  const featuredFamily = featuredPlatform?.family || 'playstation';
+  const featuredTheme = FAMILY_VISUAL_THEME[featuredFamily];
   const featuredStatus = featured ? getGameVerificationStatus(featured) : 'UNVERIFIED';
 
   return (
-    <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[2040px] space-y-12 px-4 py-6 sm:px-6 lg:px-10 lg:py-8 2xl:px-14">
-        {/* ROW 1: EDITORIAL OPERATIONS STAGE (Asymmetric Spotlight + Continue Playing + Live System) */}
-        <section className="grid items-stretch gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(380px,0.85fr)]">
-          {/* Primary Spotlight Module (image shown ONLY if verified landscape hero exists) */}
+    <div className="evo-view-enter">
+      <div className="mx-auto max-w-[1960px] space-y-12 px-4 pt-5 pb-12 sm:px-6 lg:px-10 2xl:px-14">
+        {/* ROW 1: FULL-BLEED CINEMATIC HERO STAGE WITH OVERLAPPING SELECTOR STRIP */}
+        <section
+          className="relative flex min-h-[500px] flex-col justify-between overflow-hidden rounded-[32px] border border-white/[0.09] shadow-[0_32px_80px_rgba(0,0,0,0.65)] sm:min-h-[550px] 2xl:min-h-[590px]"
+          style={{
+            backgroundImage: `radial-gradient(ellipse 72% 78% at 82% 24%, ${featuredTheme.softGlow} 0%, transparent 62%), radial-gradient(circle at 12% 88%, rgba(255,77,46,0.14) 0%, transparent 48%), linear-gradient(135deg, ${featuredTheme.deepBg} 0%, #0E0F14 54%, #09090B 100%)`,
+          }}
+        >
+          {/* Dot matrix industrial texture */}
           <div
-            className="group relative flex min-h-[410px] flex-col justify-end overflow-hidden bg-[#0A0C11] sm:min-h-[460px] 2xl:min-h-[520px]"
-            style={{
-              backgroundImage: `radial-gradient(ellipse at 82% 20%, ${featuredTheme.softGlow} 0%, transparent 58%), linear-gradient(135deg, #131824 0%, #070709 68%)`,
-            }}
-          >
-            {featured && featuredBanner?.verified && featuredBanner.url ? (
-              <img
-                key={featured.id}
-                src={featuredBanner.url}
-                alt={featured.title}
-                referrerPolicy="no-referrer"
-                loading="eager"
-                decoding="async"
-                className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.015]"
-              />
-            ) : (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute top-8 right-8 hidden flex-col items-end gap-2 select-none sm:flex"
-              >
-                <span
-                  className="font-display text-6xl font-extrabold tracking-[0.14em] opacity-18 lg:text-8xl"
-                  style={{ color: featuredTheme.accent }}
-                >
-                  {featuredPlatform?.monogram || 'EVO'}
-                </span>
-                <span className="font-mono-tabular text-xs tracking-[0.1em] text-[#9CA3AF]/75">
-                  {featured
-                    ? dict.home.typographicSleeveLabel
-                    : connection.mode === 'linux'
-                    ? language === 'es'
-                      ? 'Sin biblioteca sincronizada desde el daemon Linux'
-                      : 'No library synced from Linux daemon'
-                    : ''}
-                </span>
-              </div>
-            )}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-[#070709]/92 via-[#070709]/68 to-transparent"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-[#070709] via-[#070709]/24 to-transparent"
-            />
+            aria-hidden="true"
+            className="evo-dot-grid pointer-events-none absolute inset-0 opacity-60"
+          />
 
-            {featured ? (
-              <div className="relative z-10 max-w-2xl p-6 sm:p-9 lg:p-11">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#C9CED8]">
-                  <span className="font-semibold tracking-[0.16em] text-[#F5E100]">
-                    {dict.home.featuredLabel}
-                  </span>
-                  <span aria-hidden="true" className="text-white/25">·</span>
-                  <span className="font-semibold text-[#0EA5FF]">
+          {/* Verified Artwork Banner OR Atmospheric Hardware Monogram */}
+          {featured && featuredBanner?.verified && featuredBanner.url ? (
+            <img
+              key={featured.id}
+              src={featuredBanner.url}
+              alt={featured.title}
+              referrerPolicy="no-referrer"
+              loading="eager"
+              decoding="async"
+              className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-700 ease-out"
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 right-6 hidden -translate-y-[58%] flex-col items-end select-none md:flex lg:right-14"
+            >
+              <div
+                className="flex h-44 w-44 items-center justify-center rounded-full border opacity-80 lg:h-60 lg:w-60"
+                style={{
+                  borderColor: `${featuredTheme.accent}35`,
+                  backgroundImage: `radial-gradient(circle, ${featuredTheme.softGlow} 0%, transparent 68%)`,
+                }}
+              >
+                <FamilyGlyph
+                  family={featuredFamily}
+                  color={featuredTheme.accent}
+                  className="h-20 w-20 opacity-45 lg:h-28 lg:w-28"
+                />
+              </div>
+              <span
+                className="font-display mt-3 text-7xl leading-none font-extrabold tracking-[0.12em] opacity-18 lg:text-[116px]"
+                style={{ color: featuredTheme.accent }}
+              >
+                {featuredPlatform?.monogram || 'EVO'}
+              </span>
+            </div>
+          )}
+
+          {/* Layered atmospheric scrims */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090B]/96 via-[#09090B]/74 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/28 to-transparent"
+          />
+
+          {/* Top subtle metadata bar */}
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pt-6 sm:px-10 sm:pt-8">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono-tabular inline-flex items-center rounded-full bg-[#FF4D2E] px-3.5 py-1 text-[10px] font-bold tracking-[0.16em] text-[#F5F2EB] uppercase">
+                {dict.home.featuredLabel}
+              </span>
+              {featured && (
+                <span className="font-mono-tabular inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-3.5 py-1 text-[11px] font-semibold text-[#F5F2EB] backdrop-blur-md">
+                  <span style={{ color: featuredTheme.accent }}>
                     {featuredPlatform?.shortName}
                   </span>
-                  <span aria-hidden="true" className="text-white/25">·</span>
-                  <span className="text-[#D1D5DB]">
-                    {featuredPlatform?.familyLabel || featuredTheme.label}
+                  <span aria-hidden="true" className="text-white/25">
+                    ·
                   </span>
-                  <span aria-hidden="true" className="text-white/25">·</span>
-                  <span className="tabular-nums">{featured.year}</span>
-                  {showDemoMarkers && (
-                    <>
-                      <span aria-hidden="true" className="text-white/25">·</span>
-                      <span
-                        className={
-                          featuredStatus === 'REAL'
-                            ? 'font-mono-tabular font-semibold text-[#0EA5FF]'
-                            : 'font-mono-tabular font-semibold text-[#F5E100]'
-                        }
-                      >
-                        {dict.verification[featuredStatus]}
-                      </span>
-                    </>
-                  )}
-                </div>
+                  <span>{featured.year}</span>
+                </span>
+              )}
+              {featured && showDemoMarkers && (
+                <span
+                  className={`font-mono-tabular rounded-full px-3 py-1 text-[10px] font-bold tracking-[0.12em] ${
+                    featuredStatus === 'REAL'
+                      ? 'bg-[#2DD4BF]/18 text-[#2DD4BF]'
+                      : 'bg-[#FBBF24]/18 text-[#FBBF24]'
+                  }`}
+                >
+                  {dict.verification[featuredStatus]}
+                </span>
+              )}
+            </div>
 
+            <span className="font-mono-tabular hidden text-[10px] font-semibold tracking-[0.22em] text-[#B8BAC4]/70 uppercase sm:inline">
+              {featured
+                ? dict.home.typographicSleeveLabel
+                : connection.mode === 'linux'
+                ? language === 'es'
+                  ? 'SIN BIBLIOTECA SINCRONIZADA'
+                  : 'NO SYNCED LIBRARY'
+                : 'EVO KINETIC OS'}
+            </span>
+          </div>
+
+          {/* Center-Left Editorial Title & CTA */}
+          <div className="relative z-10 flex-1 px-6 pt-12 pb-6 sm:px-10 sm:pt-16">
+            {featured ? (
+              <div className="max-w-2xl">
                 <h1
-                  className="font-display mt-3 text-5xl leading-[0.9] font-extrabold tracking-tight text-[#F4F4F6] sm:text-7xl"
+                  className="font-display text-5xl leading-[0.86] font-extrabold tracking-tight text-[#F5F2EB] sm:text-7xl lg:text-[88px]"
                   style={{ textWrap: 'balance' }}
                 >
                   {featured.title}
                 </h1>
-
-                <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#D1D5DB]/90 sm:text-[15px]">
+                <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#D6D3CB]/88 sm:text-[15px]">
                   {language === 'es' ? featured.summaryEs : featured.summaryEn}
                 </p>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2.5 text-xs text-[#9CA3AF]">
-                  <span>{featured.genre}</span>
-                  <span aria-hidden="true" className="text-white/25">·</span>
-                  <span className="font-mono-tabular text-[#E5E7EB]">
+                <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-[#B8BAC4]">
+                  <span className="rounded-full bg-white/[0.06] px-3 py-1 font-medium text-[#F5F2EB]">
+                    {featuredPlatform?.familyLabel || featuredTheme.label}
+                  </span>
+                  <span className="rounded-full bg-white/[0.06] px-3 py-1 font-medium text-[#D6D3CB]">
+                    {featured.genre}
+                  </span>
+                  <span className="font-mono-tabular rounded-full bg-white/[0.06] px-3 py-1 font-semibold text-[#2DD4BF]">
                     {featuredHours} h {dict.home.hoursPlayed}
                   </span>
                 </div>
@@ -244,22 +285,18 @@ export function HomeView({
                     type="button"
                     data-game-id={featured.id}
                     onClick={() => onOpenGame(featured)}
-                    className="flex h-12 items-center gap-2.5 bg-[#F5E100] px-7 text-sm font-bold tracking-wide text-[#070709] transition-all hover:brightness-105 active:scale-[0.98] whitespace-nowrap shrink-0"
+                    className="inline-flex h-12 shrink-0 items-center gap-2.5 rounded-full bg-[#FF4D2E] px-8 text-sm font-bold whitespace-nowrap text-[#F5F2EB] shadow-[0_14px_34px_rgba(255,77,46,0.34)] transition-[transform,background-color] hover:bg-[#FF6144] active:scale-[0.97]"
                   >
                     <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                     <span>{dict.home.resume}</span>
                   </button>
-                  <button
-                    type="button"
+                  <ConsoleButton
+                    variant={featuredIsFav ? 'platinum' : 'secondary'}
+                    size="lg"
                     onClick={() => onToggleFavorite(featured.id)}
                     aria-label={
                       featuredIsFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd
                     }
-                    className={`flex h-12 items-center gap-2 px-5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      featuredIsFav
-                        ? 'bg-[#F5E100]/16 text-[#F5E100] ring-1 ring-inset ring-[#F5E100]/50'
-                        : 'bg-white/[0.08] text-[#F4F4F6] hover:bg-white/[0.15]'
-                    }`}
                   >
                     <Heart
                       className={`h-4 w-4 ${featuredIsFav ? 'fill-current' : ''}`}
@@ -270,58 +307,46 @@ export function HomeView({
                         ? dict.modal.favoriteRemove
                         : dict.modal.favoriteAdd}
                     </span>
-                  </button>
+                  </ConsoleButton>
                 </div>
               </div>
             ) : (
-              <div className="relative z-10 max-w-2xl p-6 sm:p-9 lg:p-11">
-                <p className="font-mono-tabular text-xs font-semibold tracking-[0.14em] text-[#F5E100]">
+              <div className="max-w-2xl">
+                <p className="font-mono-tabular text-xs font-semibold tracking-[0.16em] text-[#FF4D2E]">
                   {connection.mode.toUpperCase()} · {connection.status}
                 </p>
-                <h1 className="font-display mt-3 text-5xl leading-[0.92] font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
+                <h1 className="font-display mt-3 text-5xl leading-[0.88] font-extrabold tracking-tight text-[#F5F2EB] sm:text-6xl">
                   {language === 'es'
                     ? 'Sin juegos indexados en Linux'
                     : 'No Linux games indexed'}
                 </h1>
-                <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#C9CED8]">
+                <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#B8BAC4]">
                   {language === 'es'
                     ? 'EVO no mezcla datos DEMO cuando el modo LINUX está activo. Conecta el servicio local en Configuración → Sistema para cargar Steam, Heroic, Lutris, juegos nativos y ROMs.'
                     : 'EVO never mixes DEMO entries into LINUX mode. Connect the local daemon in Settings → System to load Steam, Heroic, Lutris, native titles, and ROMs.'}
                 </p>
                 <div className="mt-7 flex flex-wrap gap-3">
-                  <button
-                    type="button"
+                  <ConsoleButton
+                    variant="primary"
+                    size="lg"
                     onClick={() => onNavigate('settings')}
-                    className="flex h-12 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold tracking-wide text-[#070709]"
                   >
                     <span>{dict.pcGames.checkConnection}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  </ConsoleButton>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Right Operations Column: Continue Playing + Real Connection & Profile */}
-          <div className="flex flex-col justify-between gap-4">
-            {/* Continue Playing Stack */}
-            <div className="flex flex-1 flex-col justify-between bg-[#0C0E13] p-5 sm:p-6">
-              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3.5">
-                <h2 className="font-display text-2xl font-bold tracking-wide text-[#F4F4F6]">
-                  {dict.home.continuePlaying}
-                </h2>
-                <span className="font-mono-tabular text-xs text-[#8C93A3]">
-                  {recentGames.length}
-                </span>
-              </div>
-
-              <div className="mt-4 space-y-3">
-                {recentGames.slice(0, 2).map((game) => {
+          {/* Bottom Overlapping Spotlight Selector Strip */}
+          {spotlightStripGames.length > 0 && (
+            <div className="relative z-10 border-t border-white/[0.08] bg-[#09090B]/55 px-4 py-4 backdrop-blur-xl sm:px-8">
+              <div className="no-scrollbar flex items-center gap-3 overflow-x-auto pb-0.5">
+                {spotlightStripGames.map((game) => {
                   const platform = CONSOLES_BY_ID[game.platformId];
-                  const hours = (
-                    (playTimes[game.id] ?? game.playTimeMinutes) / 60
-                  ).toFixed(1);
                   const isSpot = featured ? game.id === featured.id : false;
+                  const gTheme = FAMILY_VISUAL_THEME[platform?.family || 'playstation'];
                   return (
                     <button
                       key={game.id}
@@ -330,10 +355,10 @@ export function HomeView({
                       onMouseEnter={() => setSpotlightId(game.id)}
                       onFocus={() => setSpotlightId(game.id)}
                       onClick={() => onOpenGame(game)}
-                      className={`evo-tile flex w-full items-center gap-4 p-3 text-left transition-colors ${
+                      className={`group flex min-w-[215px] flex-1 items-center gap-3 rounded-2xl p-2 text-left transition-all ${
                         isSpot
-                          ? 'bg-[#151A25] ring-1 ring-inset ring-[#F5E100]/75'
-                          : 'bg-[#121620] hover:bg-[#171C28]'
+                          ? 'bg-[#F5F2EB] text-[#09090B] shadow-[0_14px_32px_rgba(0,0,0,0.45)]'
+                          : 'bg-white/[0.06] text-[#F5F2EB] hover:bg-white/[0.12]'
                       }`}
                     >
                       <GameCover
@@ -342,266 +367,246 @@ export function HomeView({
                         priority
                         language={language}
                         showFamilyEdge={false}
-                        className="h-20 w-15 shrink-0"
+                        className="h-14 w-11 shrink-0 rounded-xl"
                       />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6]">
+                      <div className="min-w-0 flex-1 pr-1">
+                        <p className="truncate text-xs font-bold leading-tight">
                           {game.title}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-[#9CA3AF]">
-                          {platform?.shortName} · {game.genre} · {game.year}
-                        </p>
-                        <p className="font-mono-tabular mt-1.5 text-xs font-medium text-[#0EA5FF]">
-                          {hours} h {dict.home.hoursPlayed}
+                        <p
+                          className={`font-mono-tabular mt-0.5 truncate text-[10px] font-semibold ${
+                            isSpot ? 'text-[#09090B]/65' : 'text-[#9B9CA6]'
+                          }`}
+                        >
+                          <span style={!isSpot ? { color: gTheme.accent } : undefined}>
+                            {platform?.shortName}
+                          </span>{' '}
+                          · {game.year}
                         </p>
                       </div>
-                      <Play
-                        className={`mr-1 h-4 w-4 shrink-0 ${
-                          isSpot ? 'text-[#F5E100] fill-current' : 'text-[#8C93A3]'
-                        }`}
-                        aria-hidden="true"
-                      />
                     </button>
                   );
                 })}
               </div>
             </div>
-
-            {/* Real System & Performance Summary Strip */}
-            <div className="bg-[#0C0E13] p-5 sm:p-6">
-              <div className="grid grid-cols-2 gap-x-5 gap-y-4">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('settings')}
-                  className="text-left transition-opacity hover:opacity-85"
-                >
-                  <p className="text-xs font-medium text-[#9CA3AF]">
-                    {dict.home.environmentLabel}
-                  </p>
-                  <p className="mt-1 text-sm font-semibold">
-                    <span className="font-mono-tabular text-[#F5E100]">
-                      {connection.mode.toUpperCase()}
-                    </span>
-                    <span aria-hidden="true" className="mx-1.5 text-white/25">·</span>
-                    <span
-                      className={
-                        connection.status === 'CONNECTED'
-                          ? 'text-[#0EA5FF]'
-                          : connection.status === 'ERROR'
-                          ? 'text-red-400'
-                          : 'text-[#D1D5DB]'
-                      }
-                    >
-                      {connection.status}
-                    </span>
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('performance')}
-                  className="text-left transition-opacity hover:opacity-85"
-                >
-                  <p className="text-xs font-medium text-[#9CA3AF]">
-                    {dict.home.profileLabel}
-                  </p>
-                  <p className="font-display mt-0.5 text-2xl font-bold tracking-wide text-[#0EA5FF]">
-                    {profileLabels[activeProfile]}
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('emulators')}
-                  className="text-left transition-opacity hover:opacity-85"
-                >
-                  <p className="text-xs font-medium text-[#9CA3AF]">
-                    {dict.home.emulatorsLabel}
-                  </p>
-                  <p className="font-mono-tabular mt-1 text-xs font-semibold text-[#F4F4F6]">
-                    {installedEmulatorCount} {language === 'es' ? 'instalados' : 'installed'}
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onOpenQuickMenu}
-                  className="flex h-12 items-center justify-between bg-[#151A25] px-3.5 text-left text-xs font-semibold text-[#F4F4F6] transition-colors hover:bg-[#1E2535] hover:text-[#F5E100]"
-                >
-                  <span>{dict.home.openQuickMenu}</span>
-                  <SlidersHorizontal
-                    className="h-4 w-4 shrink-0 text-[#0EA5FF]"
-                    aria-hidden="true"
-                  />
-                </button>
-              </div>
-            </div>
-          </div>
+          )}
         </section>
 
-        {/* QUICK ACCESS: SINGLE NON-DUPLICATED ROUTES (Library, Consoles, PC Games) */}
-        <section aria-label={dict.home.quickAccess} className="grid gap-3 md:grid-cols-3">
+        {/* ROW 2: 3-COLUMN BENTO QUICK ACCESS */}
+        <section aria-label={dict.home.quickAccess} className="grid gap-4 md:grid-cols-3">
           <button
             type="button"
             onClick={() => onNavigate('library')}
-            className="evo-tile group flex items-center justify-between gap-4 bg-[#0C0E13] px-6 py-5 text-left transition-colors hover:bg-[#141925]"
+            className="evo-tile group relative flex items-center justify-between gap-4 overflow-hidden rounded-3xl border border-white/[0.08] p-6 text-left"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 90% 10%, rgba(255,77,46,0.22) 0%, transparent 58%), linear-gradient(160deg, #191415 0%, #101116 100%)',
+            }}
           >
             <div className="flex min-w-0 items-center gap-4">
-              <Library className="h-5 w-5 shrink-0 text-[#F5E100]" aria-hidden="true" />
+              <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[#FF4D2E] text-[#F5F2EB] shadow-[0_10px_24px_rgba(255,77,46,0.3)]">
+                <Library className="h-5 w-5" aria-hidden="true" />
+              </div>
               <div className="min-w-0">
-                <p className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6] group-hover:text-[#F5E100] transition-colors">
+                <p className="font-display truncate text-3xl leading-none font-extrabold tracking-wide text-[#F5F2EB]">
                   {dict.home.openLibrary}
                 </p>
-                <p className="truncate text-xs text-[#9CA3AF]">
-                  {games.length} {dict.verification.DEMO.toLowerCase()} · {dict.home.libraryAccessDesc}
+                <p className="font-mono-tabular mt-1 truncate text-xs text-[#9B9CA6]">
+                  {games.length} {libraryCountUnit} · {dict.home.libraryAccessDesc}
                 </p>
               </div>
             </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-[#8C93A3] group-hover:text-[#F5E100]" aria-hidden="true" />
+            <ArrowRight
+              className="h-5 w-5 shrink-0 text-[#9B9CA6] transition-transform group-hover:translate-x-1 group-hover:text-[#FF4D2E]"
+              aria-hidden="true"
+            />
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('consoles')}
-            className="evo-tile group flex items-center justify-between gap-4 bg-[#0C0E13] px-6 py-5 text-left transition-colors hover:bg-[#141925]"
+            className="evo-tile group relative flex items-center justify-between gap-4 overflow-hidden rounded-3xl border border-white/[0.08] p-6 text-left"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 90% 10%, rgba(45,212,191,0.2) 0%, transparent 58%), linear-gradient(160deg, #10191A 0%, #101116 100%)',
+            }}
           >
             <div className="flex min-w-0 items-center gap-4">
-              <Gamepad2 className="h-5 w-5 shrink-0 text-[#0EA5FF]" aria-hidden="true" />
+              <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[#2DD4BF] text-[#09090B] shadow-[0_10px_24px_rgba(45,212,191,0.26)]">
+                <Gamepad2 className="h-5 w-5" aria-hidden="true" />
+              </div>
               <div className="min-w-0">
-                <p className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6] group-hover:text-[#0EA5FF] transition-colors">
+                <p className="font-display truncate text-3xl leading-none font-extrabold tracking-wide text-[#F5F2EB]">
                   {dict.consoles.title}
                 </p>
-                <p className="truncate text-xs text-[#9CA3AF]">
+                <p className="font-mono-tabular mt-1 truncate text-xs text-[#9B9CA6]">
                   {CONSOLES.length} · {dict.home.consolesAccessDesc}
                 </p>
               </div>
             </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-[#8C93A3] group-hover:text-[#0EA5FF]" aria-hidden="true" />
+            <ArrowRight
+              className="h-5 w-5 shrink-0 text-[#9B9CA6] transition-transform group-hover:translate-x-1 group-hover:text-[#2DD4BF]"
+              aria-hidden="true"
+            />
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('pc-games')}
-            className="evo-tile group flex items-center justify-between gap-4 bg-[#0C0E13] px-6 py-5 text-left transition-colors hover:bg-[#141925]"
+            className="evo-tile group relative flex items-center justify-between gap-4 overflow-hidden rounded-3xl border border-white/[0.08] p-6 text-left"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 90% 10%, rgba(245,242,235,0.12) 0%, transparent 58%), linear-gradient(160deg, #1A1B21 0%, #101116 100%)',
+            }}
           >
             <div className="flex min-w-0 items-center gap-4">
-              <Monitor className="h-5 w-5 shrink-0 text-[#F4F4F6]" aria-hidden="true" />
+              <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[#F5F2EB] text-[#09090B]">
+                <Monitor className="h-5 w-5" aria-hidden="true" />
+              </div>
               <div className="min-w-0">
-                <p className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6] group-hover:text-[#F5E100] transition-colors">
+                <p className="font-display truncate text-3xl leading-none font-extrabold tracking-wide text-[#F5F2EB]">
                   {dict.pcGames.title}
                 </p>
-                <p className="truncate text-xs text-[#9CA3AF]">
+                <p className="mt-1 truncate text-xs text-[#9B9CA6]">
                   {dict.home.pcGamesAccessDesc}
                 </p>
               </div>
             </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-[#8C93A3] group-hover:text-[#F5E100]" aria-hidden="true" />
+            <ArrowRight
+              className="h-5 w-5 shrink-0 text-[#9B9CA6] transition-transform group-hover:translate-x-1 group-hover:text-[#F5F2EB]"
+              aria-hidden="true"
+            />
           </button>
         </section>
 
-        {/* ROW 2: RECENT GAMES — INTERACTIVE TYPOGRAPHIC SLEEVE RAIL */}
+        {/* ROW 3: CONTINUE PLAYING CAROUSEL */}
         <section className="space-y-4">
-          <div className="flex items-end justify-between border-b border-white/[0.07] pb-3">
-            <h2 className="font-display text-3xl font-bold tracking-wide text-[#F4F4F6]">
-              {dict.home.recentGames}
-            </h2>
-            <span className="font-mono-tabular text-xs text-[#8C93A3]">
-              {Math.min(recentGames.length, 6)} / {games.length}
-            </span>
-          </div>
+          <ConsoleSectionHeader
+            title={dict.home.continuePlaying}
+            meta={`${recentGames.length}`}
+            accentColor="#FF4D2E"
+            action={
+              <button
+                type="button"
+                onClick={() => onNavigate('library')}
+                className="rounded-full bg-white/[0.06] px-4 py-1.5 text-xs font-semibold text-[#F5F2EB] transition-colors hover:bg-white/[0.12]"
+              >
+                {dict.home.viewAll}
+              </button>
+            }
+          />
 
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-            {recentGames.slice(0, 6).map((game) => {
-              const platform = CONSOLES_BY_ID[game.platformId];
-              const isFav = favoriteIds.includes(game.id);
-              const isSpotlight = featured ? game.id === featured.id : false;
-              return (
-                <div key={game.id} className="group flex flex-col">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      data-game-id={game.id}
-                      onMouseEnter={() => setSpotlightId(game.id)}
-                      onFocus={() => setSpotlightId(game.id)}
-                      onClick={() => onOpenGame(game)}
-                      className={`evo-tile block w-full overflow-hidden text-left shadow-[0_12px_28px_rgba(0,0,0,0.45)] ${
-                        isSpotlight
-                          ? 'ring-2 ring-[#F5E100]'
-                          : 'ring-1 ring-white/[0.08] hover:ring-[#F5E100]/70'
-                      }`}
-                    >
-                      <GameCover
-                        game={game}
-                        role="cover"
-                        priority={isSpotlight}
-                        language={language}
-                        showClassification={showDemoMarkers}
-                        className="aspect-[3/4] w-full"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onToggleFavorite(game.id)}
-                      aria-label={
-                        isFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd
-                      }
-                      className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-[#070709]/80 backdrop-blur-sm transition-all ${
-                        isFav
-                          ? 'text-[#F5E100] ring-1 ring-[#F5E100]/60'
-                          : 'text-[#C9CED8] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#F4F4F6]'
-                      }`}
-                    >
-                      <Heart
-                        className={`h-3.5 w-3.5 ${isFav ? 'fill-current' : ''}`}
-                        aria-hidden="true"
-                      />
-                    </button>
+          {recentGames.length === 0 ? (
+            <div className="evo-panel flex flex-col items-center justify-center rounded-3xl px-6 py-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.06] text-[#9B9CA6]">
+                <Clock className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <p className="mt-3 text-sm font-semibold text-[#F5F2EB]">
+                {language === 'es' ? 'Sin sesiones recientes' : 'No recent sessions'}
+              </p>
+              <p className="mt-1 max-w-sm text-xs leading-relaxed text-[#9B9CA6]">
+                {language === 'es'
+                  ? 'Los títulos iniciados aparecerán aquí para acceso rápido.'
+                  : 'Launched titles will appear here for quick access.'}
+              </p>
+            </div>
+          ) : (
+            <div className="no-scrollbar flex gap-5 overflow-x-auto pb-2">
+              {recentGames.slice(0, 6).map((game) => {
+                const platform = CONSOLES_BY_ID[game.platformId];
+                const isFav = favoriteIds.includes(game.id);
+                const isSpotlight = featured ? game.id === featured.id : false;
+                const hours = (
+                  (playTimes[game.id] ?? game.playTimeMinutes) / 60
+                ).toFixed(1);
+                return (
+                  <div
+                    key={game.id}
+                    className="group flex w-[184px] shrink-0 flex-col sm:w-[206px]"
+                  >
+                    <div className="relative">
+                      <button
+                        type="button"
+                        data-game-id={game.id}
+                        onMouseEnter={() => setSpotlightId(game.id)}
+                        onFocus={() => setSpotlightId(game.id)}
+                        onClick={() => onOpenGame(game)}
+                        className={`evo-tile block w-full overflow-hidden rounded-2xl text-left shadow-[0_18px_40px_rgba(0,0,0,0.48)] ${
+                          isSpotlight
+                            ? 'ring-2 ring-[#FF4D2E]'
+                            : 'ring-1 ring-white/[0.1] hover:ring-[#FF4D2E]/70'
+                        }`}
+                      >
+                        <GameCover
+                          game={game}
+                          role="cover"
+                          priority={isSpotlight}
+                          language={language}
+                          showClassification={showDemoMarkers}
+                          className="aspect-[3/4] w-full"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleFavorite(game.id)}
+                        aria-label={
+                          isFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd
+                        }
+                        className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all ${
+                          isFav
+                            ? 'bg-[#FF4D2E] text-[#F5F2EB] shadow-md'
+                            : 'bg-[#09090B]/70 text-[#F5F2EB] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#09090B]'
+                        }`}
+                      >
+                        <Heart
+                          className={`h-3.5 w-3.5 ${isFav ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
+                    <div className="mt-3 flex items-baseline justify-between gap-2 px-0.5">
+                      <h3
+                        className={`truncate text-sm font-bold transition-colors ${
+                          isSpotlight ? 'text-[#FF4D2E]' : 'text-[#F5F2EB]'
+                        }`}
+                      >
+                        {game.title}
+                      </h3>
+                      <span className="font-mono-tabular shrink-0 text-[11px] font-semibold text-[#2DD4BF]">
+                        {hours}h
+                      </span>
+                    </div>
+                    <p className="mt-0.5 px-0.5 text-xs text-[#9B9CA6]">
+                      {platform?.shortName} · {game.year}
+                    </p>
                   </div>
-                  <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                    <h3
-                      className={`truncate text-sm font-semibold transition-colors ${
-                        isSpotlight ? 'text-[#F5E100]' : 'text-[#F4F4F6]'
-                      }`}
-                    >
-                      {game.title}
-                    </h3>
-                    <span className="font-mono-tabular shrink-0 text-xs text-[#9CA3AF]">
-                      {platform?.shortName}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-[#8C93A3]">
-                    {game.genre} · {game.year}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
-        {/* ROW 3: EDITORIAL SPLIT (Favorites + Recent Emulators + Honest Activity) */}
-        <section className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)]">
-          {/* Favorites */}
+        {/* ROW 4: ASYMMETRIC BENTO (FAVORITES + SYSTEM PULSE / EMULATORS / ACTIVITY) */}
+        <section className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.75fr)]">
+          {/* Favorites 2x2 Bento */}
           <div className="space-y-4">
-            <div className="flex items-end justify-between border-b border-white/[0.07] pb-3">
-              <h2 className="font-display text-3xl font-bold tracking-wide text-[#F4F4F6]">
-                {dict.home.favoriteGames}
-              </h2>
-              <span className="font-mono-tabular text-xs text-[#8C93A3]">
-                {favoriteGames.length}
-              </span>
-            </div>
+            <ConsoleSectionHeader
+              title={dict.home.favoriteGames}
+              meta={String(favoriteGames.length)}
+              accentColor="#2DD4BF"
+            />
 
             {favoriteGames.length === 0 ? (
-              <div className="bg-[#0C0E13] px-6 py-12 text-center">
-                <p className="text-sm font-medium text-[#F4F4F6]">
+              <div className="evo-panel flex min-h-[220px] flex-col items-center justify-center rounded-3xl px-6 py-12 text-center">
+                <p className="text-sm font-semibold text-[#F5F2EB]">
                   {dict.home.noFavorites}
                 </p>
-                <p className="mt-1 text-xs text-[#9CA3AF]">
+                <p className="mt-1.5 text-xs text-[#9B9CA6]">
                   {dict.home.addFavoritesHint}
                 </p>
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 {favoriteGames.slice(0, 4).map((game) => {
                   const platform = CONSOLES_BY_ID[game.platformId];
                   const hours = (
@@ -613,28 +618,28 @@ export function HomeView({
                       type="button"
                       data-game-id={game.id}
                       onClick={() => onOpenGame(game)}
-                      className="evo-tile flex items-center gap-4 bg-[#0C0E13] p-3.5 text-left transition-colors hover:bg-[#141925]"
+                      className="evo-tile evo-panel flex items-center gap-4 rounded-3xl p-4 text-left hover:border-[#FF4D2E]/45"
                     >
                       <GameCover
                         game={game}
                         role="thumb"
                         language={language}
                         showFamilyEdge={false}
-                        className="h-20 w-15 shrink-0"
+                        className="h-22 w-16 shrink-0 rounded-2xl"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6]">
+                        <p className="font-display truncate text-2xl leading-tight font-extrabold tracking-wide text-[#F5F2EB]">
                           {game.title}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-[#9CA3AF]">
+                        <p className="mt-1 truncate text-xs text-[#9B9CA6]">
                           {platform?.shortName} · {game.genre}
                         </p>
-                        <p className="font-mono-tabular mt-1.5 text-xs font-medium text-[#0EA5FF]">
+                        <span className="font-mono-tabular mt-2 inline-flex rounded-full bg-[#2DD4BF]/14 px-2.5 py-0.5 text-[11px] font-semibold text-[#2DD4BF]">
                           {hours} h {dict.home.hoursPlayed}
-                        </p>
+                        </span>
                       </div>
                       <ArrowRight
-                        className="mr-1 h-4 w-4 shrink-0 text-[#8C93A3]"
+                        className="mr-1 h-4 w-4 shrink-0 text-[#9B9CA6]"
                         aria-hidden="true"
                       />
                     </button>
@@ -644,103 +649,180 @@ export function HomeView({
             )}
           </div>
 
-          {/* Right Secondary Modules: Recent Emulators & Activity */}
-          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-1">
-            {/* Recent Emulators */}
-            <div className="space-y-3">
-              <div className="flex items-end justify-between border-b border-white/[0.07] pb-3">
-                <h2 className="font-display text-2xl font-bold tracking-wide text-[#F4F4F6]">
-                  {dict.home.recentEmulators}
-                </h2>
+          {/* Right Bento Stack: System Pulse + Recent Emulators + Activity */}
+          <div className="space-y-4">
+            {/* System Pulse Card */}
+            <div className="evo-panel rounded-3xl p-5">
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="rounded-2xl bg-white/[0.04] p-3.5 text-left transition-colors hover:bg-white/[0.08]"
+                >
+                  <p className="text-[10px] font-semibold tracking-[0.1em] text-[#9B9CA6] uppercase">
+                    {dict.home.environmentLabel}
+                  </p>
+                  <p className="font-mono-tabular mt-1.5 text-xs font-bold">
+                    <span className="text-[#FBBF24]">{connection.mode.toUpperCase()}</span>
+                    <span className="mx-1.5 text-white/20">·</span>
+                    <span
+                      className={
+                        connection.status === 'CONNECTED'
+                          ? 'text-[#2DD4BF]'
+                          : connection.status === 'ERROR'
+                          ? 'text-red-400'
+                          : 'text-[#F5F2EB]'
+                      }
+                    >
+                      {connection.status}
+                    </span>
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('performance')}
+                  className="rounded-2xl bg-white/[0.04] p-3.5 text-left transition-colors hover:bg-white/[0.08]"
+                >
+                  <p className="text-[10px] font-semibold tracking-[0.1em] text-[#9B9CA6] uppercase">
+                    {dict.home.profileLabel}
+                  </p>
+                  <p className="font-display mt-1 text-2xl leading-none font-extrabold text-[#2DD4BF]">
+                    {profileLabels[activeProfile]}
+                  </p>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => onNavigate('emulators')}
-                  className="text-xs font-semibold text-[#9CA3AF] hover:text-[#F5E100]"
+                  className="rounded-2xl bg-white/[0.04] p-3.5 text-left transition-colors hover:bg-white/[0.08]"
+                >
+                  <p className="text-[10px] font-semibold tracking-[0.1em] text-[#9B9CA6] uppercase">
+                    {dict.home.emulatorsLabel}
+                  </p>
+                  <p className="font-mono-tabular mt-1.5 text-xs font-bold text-[#F5F2EB]">
+                    {installedEmulatorCount} {language === 'es' ? 'instalados' : 'installed'}
+                  </p>
+                </button>
+
+                <ConsoleButton
+                  variant="platinum"
+                  size="md"
+                  onClick={onOpenQuickMenu}
+                  className="h-auto w-full justify-between rounded-2xl px-4 py-3"
+                >
+                  <span className="truncate text-xs">{dict.home.openQuickMenu}</span>
+                  <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </ConsoleButton>
+              </div>
+            </div>
+
+            {/* Compact Recent Emulators */}
+            <div className="evo-panel rounded-3xl p-5">
+              <div className="flex items-center justify-between gap-2 pb-3">
+                <h3 className="font-display text-2xl font-extrabold tracking-wide text-[#F5F2EB]">
+                  {dict.home.recentEmulators}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('emulators')}
+                  className="text-xs font-semibold text-[#9B9CA6] transition-colors hover:text-[#FF4D2E]"
                 >
                   {dict.home.viewAll}
                 </button>
               </div>
-              <div className="divide-y divide-white/[0.06] bg-[#0C0E13]">
-                {recentEmulatorIds.map((emuId) => {
-                  const emu = EMULATORS_BY_ID[emuId];
-                  if (!emu) return null;
-                  const runtime = statusByEmuId[emuId];
-                  return (
-                    <button
-                      key={emuId}
-                      type="button"
-                      onClick={() => onOpenEmulator(emuId)}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#141925]"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Cpu
-                          className="h-4 w-4 shrink-0 text-[#0EA5FF]"
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[#F4F4F6]">
-                            {emu.name}
-                          </p>
-                          <p className="truncate text-xs text-[#8C93A3]">
-                            {emu.supportedPlatforms.slice(0, 3).join(', ').toUpperCase()}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`font-mono-tabular shrink-0 text-xs font-medium ${
-                          runtime?.installed ? 'text-[#0EA5FF]' : 'text-[#9CA3AF]'
-                        }`}
+
+              {recentEmulatorIds.length === 0 ? (
+                <p className="rounded-2xl bg-white/[0.03] px-4 py-4 text-xs text-[#9B9CA6]">
+                  {language === 'es'
+                    ? 'Aún no hay emuladores usados en sesiones recientes.'
+                    : 'No emulators used in recent sessions yet.'}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {recentEmulatorIds.map((emuId) => {
+                    const emu = EMULATORS_BY_ID[emuId];
+                    if (!emu) return null;
+                    const runtime = statusByEmuId[emuId];
+                    return (
+                      <button
+                        key={emuId}
+                        type="button"
+                        onClick={() => onOpenEmulator(emuId)}
+                        className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white/[0.04] px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.09]"
                       >
-                        {runtime?.installed
-                          ? language === 'es'
-                            ? 'Instalado'
-                            : 'Installed'
-                          : language === 'es'
-                          ? 'No instalado'
-                          : 'Not installed'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Cpu
+                            className="h-4 w-4 shrink-0 text-[#2DD4BF]"
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-[#F5F2EB]">
+                              {emu.name}
+                            </p>
+                            <p className="font-mono-tabular truncate text-[10px] text-[#9B9CA6]">
+                              {emu.supportedPlatforms.slice(0, 3).join(', ').toUpperCase()}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`font-mono-tabular shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            runtime?.installed
+                              ? 'bg-[#2DD4BF]/16 text-[#2DD4BF]'
+                              : 'bg-white/[0.06] text-[#9B9CA6]'
+                          }`}
+                        >
+                          {runtime?.installed
+                            ? language === 'es'
+                              ? 'Instalado'
+                              : 'Installed'
+                            : language === 'es'
+                            ? 'No instalado'
+                            : 'Not installed'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Honest Recent Activity */}
-            <div className="space-y-3">
-              <div className="flex items-end justify-between border-b border-white/[0.07] pb-3">
-                <h2 className="font-display text-2xl font-bold tracking-wide text-[#F4F4F6]">
+            <div className="evo-panel rounded-3xl p-5">
+              <div className="flex items-center justify-between gap-2 pb-3">
+                <h3 className="font-display text-2xl font-extrabold tracking-wide text-[#F5F2EB]">
                   {dict.home.recentActivity}
-                </h2>
+                </h3>
                 <button
                   type="button"
                   onClick={() => onNavigate('captures')}
-                  className="text-xs font-semibold text-[#9CA3AF] hover:text-[#F5E100]"
+                  className="text-xs font-semibold text-[#9B9CA6] transition-colors hover:text-[#FF4D2E]"
                 >
                   {dict.nav.captures}
                 </button>
               </div>
               {activityEntries.length === 0 ? (
-                <p className="bg-[#0C0E13] px-4 py-6 text-xs text-[#9CA3AF]">
+                <p className="rounded-2xl bg-white/[0.03] px-4 py-4 text-xs text-[#9B9CA6]">
                   {dict.home.noActivity}
                 </p>
               ) : (
-                <ul className="divide-y divide-white/[0.06] bg-[#0C0E13]">
+                <ul className="space-y-1.5">
                   {activityEntries.map(({ game, iso, platform }) => (
                     <li key={game.id}>
                       <button
                         type="button"
                         onClick={() => onOpenGame(game)}
-                        className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-xs transition-colors hover:bg-[#141925]"
+                        className="flex w-full items-center justify-between gap-3 rounded-2xl px-3 py-2 text-left text-xs transition-colors hover:bg-white/[0.06]"
                       >
                         <div className="min-w-0">
-                          <span className="truncate font-semibold text-[#E5E7EB]">
+                          <span className="truncate font-semibold text-[#F5F2EB]">
                             {game.title}
                           </span>
-                          <span className="ml-2 text-[#8C93A3]">
+                          <span className="font-mono-tabular ml-2 text-[#9B9CA6]">
                             {platform?.shortName}
                           </span>
                         </div>
-                        <span className="font-mono-tabular shrink-0 text-xs text-[#9CA3AF]">
+                        <span className="font-mono-tabular shrink-0 text-[11px] text-[#9B9CA6]">
                           {new Date(iso).toLocaleDateString()}
                         </span>
                       </button>
@@ -752,52 +834,57 @@ export function HomeView({
           </div>
         </section>
 
-        {/* ROW 4: QUICK CONSOLES — EMBLEM SHELF (direct platform filters) */}
-        <section className="space-y-4 pb-8">
-          <div className="flex items-end justify-between border-b border-white/[0.07] pb-3">
-            <h2 className="font-display text-3xl font-bold tracking-wide text-[#F4F4F6]">
-              {dict.home.quickConsoles}
-            </h2>
-            <span className="font-mono-tabular text-xs text-[#8C93A3]">
-              {quickConsoles.length} / {CONSOLES.length}
-            </span>
-          </div>
+        {/* ROW 5: HARDWARE CONSOLE SHELF */}
+        <section className="space-y-4">
+          <ConsoleSectionHeader
+            title={dict.home.quickConsoles}
+            meta={`${quickConsoles.length} / ${CONSOLES.length}`}
+          />
 
-          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-2">
+          <div className="no-scrollbar flex gap-4 overflow-x-auto pb-2">
             {quickConsoles.map((consoleItem) => {
-              const count = games.filter(
-                (g) => g.platformId === consoleItem.id
-              ).length;
+              const consoleGames = games.filter((g) => g.platformId === consoleItem.id);
+              const count = consoleGames.length;
+              const isConsoleDemoOnly =
+                count > 0 &&
+                consoleGames.every((g) => getGameVerificationStatus(g) === 'DEMO');
               const theme = FAMILY_VISUAL_THEME[consoleItem.family];
               return (
                 <button
                   key={consoleItem.id}
                   type="button"
                   onClick={() => onSelectConsole(consoleItem.id)}
-                  className="evo-tile group flex min-w-[148px] flex-1 flex-col justify-between bg-[#0C0E13] px-5 py-5 text-left transition-colors hover:bg-[#141925]"
+                  className="evo-tile group relative flex min-w-[164px] flex-1 flex-col justify-between overflow-hidden rounded-3xl border border-white/[0.08] px-5 py-5 text-left transition-colors hover:border-white/[0.2]"
                   style={{
-                    backgroundImage: `radial-gradient(circle at 100% 0%, ${theme.softGlow} 0%, transparent 64%)`,
+                    backgroundImage: `radial-gradient(circle at 95% 0%, ${theme.softGlow} 0%, transparent 66%), linear-gradient(165deg, ${theme.deepBg} 0%, #0E0F14 100%)`,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="font-display text-3xl font-extrabold tracking-wider transition-transform duration-200 group-hover:translate-x-0.5"
-                      style={{ color: consoleItem.accentColor }}
+                      className="font-display text-3xl leading-none font-extrabold tracking-wider"
+                      style={{ color: theme.accent }}
                     >
                       {consoleItem.monogram}
                     </span>
-                    <FamilyGlyph
-                      family={consoleItem.family}
-                      color={theme.accent}
-                      className="h-4.5 w-4.5 opacity-80"
-                    />
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.07]">
+                      <FamilyGlyph
+                        family={consoleItem.family}
+                        color={theme.accent}
+                        className="h-4 w-4"
+                      />
+                    </span>
                   </div>
-                  <div className="mt-5">
-                    <p className="truncate text-xs font-semibold text-[#F4F4F6]">
+                  <div className="mt-6">
+                    <p className="truncate text-sm font-bold text-[#F5F2EB]">
                       {consoleItem.shortName}
                     </p>
-                    <p className="font-mono-tabular mt-0.5 text-xs text-[#8C93A3]">
-                      {count} demo
+                    <p className="font-mono-tabular mt-0.5 text-[11px] text-[#9B9CA6]">
+                      {count}{' '}
+                      {isConsoleDemoOnly
+                        ? dict.verification.DEMO.toLowerCase()
+                        : language === 'es'
+                        ? 'títulos'
+                        : 'titles'}
                     </p>
                   </div>
                 </button>

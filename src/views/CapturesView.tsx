@@ -5,6 +5,12 @@ import { PlatformConnectionState } from '../types/platform';
 import { CONSOLES_BY_ID } from '../data/consoles';
 import { Dictionary } from '../data/i18n';
 import { GameCover } from '../components/GameCover';
+import {
+  ConsoleButton,
+  ConsoleEmptyState,
+  ConsolePageHeader,
+  EVO_SELECT_CLASS,
+} from '../components/ConsolePrimitives';
 
 interface CapturesViewProps {
   games: GameItem[];
@@ -75,59 +81,54 @@ export function CapturesView({
     : '0.0';
 
   return (
-    <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[2040px] space-y-8 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
-        {/* Header */}
-        <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-6 md:flex-row md:items-end">
-          <div>
-            <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
-              {dict.captures.title}
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm text-[#8C93A3]">
-              {dict.captures.subtitle}
-            </p>
-          </div>
+    <div className="evo-view-enter">
+      <div className="mx-auto max-w-[1960px] space-y-8 px-4 pt-6 pb-12 sm:px-6 lg:px-10 2xl:px-14">
+        <ConsolePageHeader
+          kicker={language === 'es' ? 'GALERÍA Y DATOS DE PARTIDA' : 'MEDIA & SAVE DATA'}
+          title={dict.captures.title}
+          subtitle={dict.captures.subtitle}
+          actions={
+            <div className="evo-panel flex gap-1 rounded-full p-1">
+              <button
+                type="button"
+                onClick={() => setTab('saves')}
+                className={`flex h-10 shrink-0 items-center gap-2 rounded-full px-5 text-xs font-bold whitespace-nowrap transition-colors ${
+                  tab === 'saves'
+                    ? 'bg-[#FF4D2E] text-[#F5F2EB] shadow-[0_6px_18px_rgba(255,77,46,0.3)]'
+                    : 'text-[#9B9CA6] hover:text-[#F5F2EB]'
+                }`}
+              >
+                <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{dict.captures.tabSaves}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('captures')}
+                className={`flex h-10 shrink-0 items-center gap-2 rounded-full px-5 text-xs font-bold whitespace-nowrap transition-colors ${
+                  tab === 'captures'
+                    ? 'bg-[#FF4D2E] text-[#F5F2EB] shadow-[0_6px_18px_rgba(255,77,46,0.3)]'
+                    : 'text-[#9B9CA6] hover:text-[#F5F2EB]'
+                }`}
+              >
+                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{dict.captures.tabCaptures}</span>
+              </button>
+            </div>
+          }
+        />
 
-          <div className="flex gap-1 self-start bg-[#0C0E13] p-1 ring-1 ring-inset ring-white/[0.08] md:self-auto">
-            <button
-              type="button"
-              onClick={() => setTab('saves')}
-              className={`flex h-10 items-center gap-2 px-4 text-xs font-semibold transition-colors whitespace-nowrap ${
-                tab === 'saves'
-                  ? 'bg-[#F5E100] text-[#070709]'
-                  : 'text-[#9CA3AF] hover:text-[#F4F4F6]'
-              }`}
-            >
-              <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{dict.captures.tabSaves}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('captures')}
-              className={`flex h-10 items-center gap-2 px-4 text-xs font-semibold transition-colors whitespace-nowrap ${
-                tab === 'captures'
-                  ? 'bg-[#F5E100] text-[#070709]'
-                  : 'text-[#9CA3AF] hover:text-[#F4F4F6]'
-              }`}
-            >
-              <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{dict.captures.tabCaptures}</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Storage & Filter Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 bg-[#0C0E13] px-5 py-4">
+        {/* Storage & Filter Floating Pill Toolbar */}
+        <div className="evo-panel flex flex-wrap items-center justify-between gap-4 rounded-3xl px-5 py-4">
           <div className="flex min-w-0 flex-wrap items-center gap-4">
             <div className="min-w-0">
-              <p className="text-xs font-medium text-[#9CA3AF]">
+              <p className="font-mono-tabular text-[10px] font-bold tracking-[0.14em] text-[#9B9CA6] uppercase">
                 {dict.captures.savesPathLabel}
               </p>
-              <p className="font-mono-tabular mt-0.5 truncate text-xs text-[#F4F4F6]">
+              <p className="font-mono-tabular mt-0.5 truncate text-xs font-semibold text-[#F5F2EB]">
                 {savesPath}
               </p>
             </div>
-            <span className="font-mono-tabular text-xs font-medium text-[#0EA5FF]">
+            <span className="font-mono-tabular rounded-full bg-[#2DD4BF]/14 px-3 py-1 text-[11px] font-bold text-[#2DD4BF]">
               {connection.mode.toUpperCase()} · {connection.status}
             </span>
           </div>
@@ -137,11 +138,9 @@ export function CapturesView({
               value={gameFilter}
               onChange={(e) => setGameFilter(e.target.value)}
               aria-label={language === 'es' ? 'Filtrar por juego' : 'Filter by game'}
-              className="h-10 bg-[#070709] px-3 text-xs text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+              className={`${EVO_SELECT_CLASS} h-10 text-xs font-semibold`}
             >
-              <option value="all">
-                {language === 'es' ? 'Todos los juegos' : 'All games'}
-              </option>
+              <option value="all">{language === 'es' ? 'Todos los juegos' : 'All games'}</option>
               {games.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.title}
@@ -153,64 +152,42 @@ export function CapturesView({
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'date' | 'alpha')}
               aria-label={language === 'es' ? 'Ordenar' : 'Sort'}
-              className="h-10 bg-[#070709] px-3 text-xs text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+              className={`${EVO_SELECT_CLASS} h-10 text-xs font-semibold`}
             >
-              <option value="date">
-                {language === 'es' ? 'Por fecha' : 'By date'}
-              </option>
-              <option value="alpha">
-                {language === 'es' ? 'Alfabético' : 'Alphabetical'}
-              </option>
+              <option value="date">{language === 'es' ? 'Por fecha' : 'By date'}</option>
+              <option value="alpha">{language === 'es' ? 'Alfabético' : 'Alphabetical'}</option>
             </select>
 
-            <button
-              type="button"
-              onClick={onConfigureSaves}
-              className="flex h-10 items-center gap-2 bg-white/[0.07] px-4 text-xs font-semibold text-[#F4F4F6] transition-colors hover:bg-[#F5E100] hover:text-[#070709] whitespace-nowrap"
-            >
-              <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            <ConsoleButton variant="secondary" size="sm" onClick={onConfigureSaves} className="h-10">
+              <FolderOpen className="h-3.5 w-3.5 text-[#FF4D2E]" aria-hidden="true" />
               <span>{dict.captures.configureSaves}</span>
-            </button>
+            </ConsoleButton>
           </div>
         </div>
 
         {tab === 'captures' ? (
-          <section className="space-y-6">
-            <p className="max-w-4xl text-xs leading-relaxed text-[#9CA3AF]">
+          <section className="space-y-5">
+            <p className="max-w-4xl px-1 text-xs leading-relaxed text-[#9B9CA6]">
               {dict.captures.honestyBanner}
             </p>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="col-span-full flex flex-col items-center justify-center bg-[#0C0E13] px-6 py-16 text-center">
-                <ImageOff
-                  className="h-11 w-11 text-[#8C93A3]"
-                  aria-hidden="true"
-                />
-                <h2 className="font-display mt-4 text-4xl font-bold text-[#F4F4F6]">
-                  {dict.captures.emptyCapturesTitle}
-                </h2>
-                <p className="mt-2 max-w-lg text-sm leading-relaxed text-[#9CA3AF]">
-                  {dict.captures.emptyCapturesDesc}
-                </p>
-                <p className="mt-4 text-xs font-semibold text-[#8C93A3]">
-                  {dict.captures.pendingDaemon}
-                </p>
-              </div>
-            </div>
+            <ConsoleEmptyState
+              icon={<ImageOff className="h-6 w-6" aria-hidden="true" />}
+              title={dict.captures.emptyCapturesTitle}
+              description={`${dict.captures.emptyCapturesDesc} · ${dict.captures.pendingDaemon}`}
+              accent="blue"
+            />
           </section>
         ) : !previewGame ? (
-          <section className="flex flex-col items-center justify-center bg-[#0C0E13] px-6 py-16 text-center">
-            <HardDrive className="h-11 w-11 text-[#8C93A3]" aria-hidden="true" />
-            <h2 className="font-display mt-4 text-4xl font-bold text-[#F4F4F6]">
-              {language === 'es' ? 'Sin registros de partidas' : 'No save records'}
-            </h2>
-            <p className="mt-2 max-w-lg text-sm text-[#9CA3AF]">
-              {dict.captures.honestyBanner}
-            </p>
-          </section>
+          <ConsoleEmptyState
+            icon={<HardDrive className="h-6 w-6" aria-hidden="true" />}
+            title={language === 'es' ? 'Sin registros de partidas' : 'No save records'}
+            description={dict.captures.honestyBanner}
+            accent="neutral"
+          />
         ) : (
-          /* Save Data Library + Interactive Preview Inspector */
-          <section className="grid gap-8 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.75fr)]">
-            <div className="divide-y divide-white/[0.06] bg-[#0C0E13]">
+          /* Save Data Queue + Sticky 16:9 Preview Inspector */
+          <section className="grid gap-8 xl:grid-cols-[minmax(0,1.22fr)_minmax(360px,0.78fr)]">
+            <div className="space-y-2.5 self-start">
               {orderedGames.map((game) => {
                 const platform = CONSOLES_BY_ID[game.platformId];
                 const lastIso = lastPlayedMap[game.id] ?? game.lastPlayedIso;
@@ -223,33 +200,36 @@ export function CapturesView({
                     key={game.id}
                     type="button"
                     onClick={() => setSelectedSaveGameId(game.id)}
-                    className={`flex w-full items-center justify-between gap-4 p-4 text-left transition-colors ${
-                      selected ? 'bg-[#151A25]' : 'hover:bg-white/[0.035]'
+                    className={`flex w-full items-center justify-between gap-4 rounded-2xl border p-3.5 text-left transition-all ${
+                      selected
+                        ? 'border-[#FF4D2E] bg-[#1C1618] shadow-[0_14px_30px_rgba(0,0,0,0.4)]'
+                        : 'border-white/[0.07] bg-[#121319] hover:border-white/[0.18] hover:bg-[#181A22]'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-4">
                       <GameCover
                         game={game}
                         role="thumb"
+                        language={language}
                         showFamilyEdge={false}
-                        className="h-16 w-12 shrink-0"
+                        className="h-16 w-12 shrink-0 rounded-xl"
                       />
                       <div className="min-w-0">
                         <h3
-                          className={`font-display truncate text-2xl font-bold ${
-                            selected ? 'text-[#F5E100]' : 'text-[#F4F4F6]'
+                          className={`font-display truncate text-2xl leading-none font-extrabold tracking-wide ${
+                            selected ? 'text-[#FF4D2E]' : 'text-[#F5F2EB]'
                           }`}
                         >
                           {game.title}
                         </h3>
-                        <p className="text-xs text-[#9CA3AF]">
+                        <p className="mt-1 text-xs text-[#9B9CA6]">
                           {platform?.shortName} ·{' '}
                           <span className="font-mono-tabular">{hours} h</span>
                           {lastIso && (
                             <>
                               {' '}
                               ·{' '}
-                              <span className="font-mono-tabular text-[#E5E7EB]">
+                              <span className="font-mono-tabular text-[#D6D3CB]">
                                 {new Date(lastIso).toLocaleDateString()}
                               </span>
                             </>
@@ -257,7 +237,13 @@ export function CapturesView({
                         </p>
                       </div>
                     </div>
-                    <span className="font-mono-tabular shrink-0 text-xs text-[#8C93A3]">
+                    <span
+                      className={`font-mono-tabular shrink-0 rounded-full px-3 py-1 text-[10px] font-bold ${
+                        lastIso
+                          ? 'bg-[#2DD4BF]/16 text-[#2DD4BF]'
+                          : 'bg-white/[0.06] text-[#9B9CA6]'
+                      }`}
+                    >
                       {lastIso ? 'Slot 01' : dict.captures.emptySlot}
                     </span>
                   </button>
@@ -265,46 +251,47 @@ export function CapturesView({
               })}
             </div>
 
-            {/* Sticky Preview Inspector */}
-            <aside className="self-start bg-[#0C0E13] p-6 xl:sticky xl:top-24">
-              <div className="relative overflow-hidden bg-[#070709]">
+            {/* Sticky 16:9 Preview Inspector */}
+            <aside className="evo-panel-strong self-start overflow-hidden rounded-[28px] p-6 xl:sticky xl:top-24">
+              <div className="relative overflow-hidden rounded-2xl bg-[#09090B] ring-1 ring-white/[0.1]">
                 <GameCover
                   game={previewGame}
                   role="banner"
                   priority
+                  language={language}
                   showFamilyEdge={false}
                   className="aspect-[16/9] w-full"
                 />
               </div>
 
-              <div className="mt-5 space-y-4">
+              <div className="mt-5 space-y-5">
                 <div>
-                  <p className="font-mono-tabular text-xs font-semibold text-[#0EA5FF]">
+                  <span className="font-mono-tabular inline-flex rounded-full bg-[#2DD4BF]/14 px-3 py-1 text-[10px] font-bold text-[#2DD4BF]">
                     {CONSOLES_BY_ID[previewGame.platformId]?.shortName} · {previewGame.region}
-                  </p>
-                  <h2 className="font-display mt-1 text-4xl font-extrabold text-[#F4F4F6]">
+                  </span>
+                  <h2 className="font-display mt-2.5 text-4xl leading-none font-extrabold text-[#F5F2EB]">
                     {previewGame.title}
                   </h2>
                 </div>
 
-                <dl className="grid grid-cols-2 gap-3 border-y border-white/[0.07] py-4 text-xs">
-                  <div>
-                    <dt className="text-[#7F8797]">{dict.modal.playTime}</dt>
-                    <dd className="font-mono-tabular mt-1 text-sm font-semibold text-[#F4F4F6]">
+                <dl className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-2xl bg-black/35 p-3.5">
+                    <dt className="text-[#9B9CA6]">{dict.modal.playTime}</dt>
+                    <dd className="font-mono-tabular mt-1 text-base font-bold text-[#F5F2EB]">
                       {previewHours} h
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-[#7F8797]">{dict.captures.lastRecord}</dt>
-                    <dd className="font-mono-tabular mt-1 text-sm font-semibold text-[#D1D5DB]">
+                  <div className="rounded-2xl bg-black/35 p-3.5">
+                    <dt className="text-[#9B9CA6]">{dict.captures.lastRecord}</dt>
+                    <dd className="font-mono-tabular mt-1 text-base font-bold text-[#D6D3CB]">
                       {previewIso ? new Date(previewIso).toLocaleDateString() : '—'}
                     </dd>
                   </div>
-                  <div className="col-span-2">
-                    <dt className="text-[#7F8797]">
+                  <div className="col-span-2 rounded-2xl bg-black/35 p-3.5">
+                    <dt className="text-[#9B9CA6]">
                       {language === 'es' ? 'Espacio en disco' : 'Disk usage'}
                     </dt>
-                    <dd className="font-mono-tabular mt-1 text-xs text-[#8C93A3]">
+                    <dd className="font-mono-tabular mt-1 text-xs text-[#B8BAC4]">
                       {language === 'es'
                         ? 'No verificado (requiere daemon Linux)'
                         : 'Unverified (requires Linux daemon)'}
@@ -312,20 +299,22 @@ export function CapturesView({
                   </div>
                 </dl>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2.5">
                   {[1, 2, 3].map((slot) => {
                     const hasRecord = slot === 1 && Boolean(previewIso);
                     return (
                       <div
                         key={slot}
-                        className={`p-3 text-xs ${
-                          hasRecord ? 'bg-[#151A25]' : 'bg-white/[0.04]'
+                        className={`rounded-2xl p-3 text-xs ring-1 ring-inset ${
+                          hasRecord
+                            ? 'bg-[#2DD4BF]/12 ring-[#2DD4BF]/35'
+                            : 'bg-white/[0.04] ring-white/[0.08]'
                         }`}
                       >
-                        <p className="font-mono-tabular font-semibold text-[#E5E7EB]">
+                        <p className="font-mono-tabular font-bold text-[#F5F2EB]">
                           S0{slot}
                         </p>
-                        <p className="mt-1 truncate text-[#9CA3AF]">
+                        <p className="mt-1 truncate text-[11px] text-[#9B9CA6]">
                           {hasRecord && previewIso
                             ? new Date(previewIso).toLocaleDateString()
                             : '—'}
@@ -335,14 +324,15 @@ export function CapturesView({
                   })}
                 </div>
 
-                <button
-                  type="button"
+                <ConsoleButton
+                  variant="primary"
+                  size="lg"
                   onClick={() => onOpenGame(previewGame)}
-                  className="flex h-12 w-full items-center justify-center gap-2 bg-[#F5E100] px-5 text-xs font-bold tracking-wide text-[#070709] transition-all hover:brightness-105"
+                  className="w-full"
                 >
                   <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                   <span>{dict.captures.openGame}</span>
-                </button>
+                </ConsoleButton>
               </div>
             </aside>
           </section>

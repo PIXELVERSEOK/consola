@@ -2,13 +2,13 @@ import path from 'node:path';
 import type { GameItem } from '../../src/types/evo.ts';
 import type { GameSourceDescriptor } from '../../src/types/platform.ts';
 import {
+  isExecutableFileSync,
   isPathInsideBase,
   parseSimpleYaml,
-  safeExistsSync,
   safeReadDirSync,
   safeReadTextSync,
   safeStatSync,
-  slugifyId,
+  stableEntitySlug,
 } from '../fsUtils.ts';
 import type { DaemonGameProvider, DaemonScanContext, ProviderScanResult } from './types.ts';
 
@@ -58,7 +58,7 @@ export class LutrisProvider implements DaemonGameProvider {
 
     for (const root of existingRoots) {
       const gamesDir = path.join(root, 'games');
-      const entries = safeReadDirSync(gamesDir);
+      const entries = safeReadDirSync(gamesDir).sort((a, b) => a.name.localeCompare(b.name));
 
       for (const entry of entries) {
         if (!entry.isFile()) continue;
@@ -91,16 +91,24 @@ export class LutrisProvider implements DaemonGameProvider {
             isInstalled = false;
           } else {
             resolvedExe = candidate;
-            isInstalled = safeExistsSync(candidate);
+            const exeStat = safeStatSync(candidate);
+            if (runner.toLowerCase() === 'linux') {
+              isInstalled = isExecutableFileSync(candidate);
+            } else {
+              // Wine/Windows executables do not carry +x on Linux, but must still be real files
+              isInstalled = Boolean(exeStat && exeStat.isFile());
+            }
           }
         } else if (workingDirRaw) {
           const candidateDir = path.resolve(workingDirRaw);
+          const dirStat = safeStatSync(candidateDir);
           resolvedExe = candidateDir;
-          isInstalled = safeExistsSync(candidateDir);
+          isInstalled = Boolean(dirStat && dirStat.isDirectory());
         }
 
-        const id = `lutris-${slugifyId(slug)}`;
-        if (byId.has(id) && !isInstalled) continue;
+        const id = `lutris-${stableEntitySlug(slug)}`;
+        const existing = byId.get(id);
+        if (existing && (existing.installState === 'installed' || !isInstalled)) continue;
 
         byId.set(id, {
           id,

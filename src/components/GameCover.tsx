@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ConsoleFamily, GameItem, GameVerificationStatus, Language } from '../types/evo';
 import { CONSOLES_BY_ID } from '../data/consoles';
 import { resolveGameMedia, MediaRole } from '../services/mediaResolver';
-import { FAMILY_VISUAL_THEME } from './EvoIdentity';
+import { FAMILY_VISUAL_THEME, FamilyGlyph } from './EvoIdentity';
 
 export type CoverMediaRole = MediaRole;
 
@@ -20,21 +20,19 @@ const VERIFICATION_DISPLAY: Record<Language, Record<GameVerificationStatus, stri
   es: {
     REAL: 'REAL',
     DEMO: 'DEMO',
-    UNVERIFIED: 'NO VERIFICADO',
+    UNVERIFIED: 'NO VERIF.',
   },
   en: {
     REAL: 'REAL',
     DEMO: 'DEMO',
-    UNVERIFIED: 'UNVERIFIED',
+    UNVERIFIED: 'UNVERIF.',
   },
 };
 
 /**
- * Console media frame powered by the decoupled `mediaResolver` registry.
- * - Renders an `<img>` ONLY when verified artwork matches both the game and slot aspect ratio.
- * - Preserves optimized local image loading (`loading`, `decoding`, fade-in, error fallback).
- * - Otherwise renders a crisp typographic sleeve displaying name, platform, manufacturer,
- *   and honest classification (`DEMO` / `NO VERIFICADO`) with zero fake box art.
+ * Collectible hardware-inspired sleeve powered by `mediaResolver`.
+ * - Renders `<img>` ONLY when verified artwork matches the game and slot ratio.
+ * - Otherwise renders an unmistakable editorial cartridge/disc cover using rich manufacturer hues.
  */
 export function GameCover({
   game,
@@ -49,7 +47,6 @@ export function GameCover({
   const [imgError, setImgError] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
 
-  // Reset image load/error state whenever the resolved URL changes (e.g., Linux scanner updates)
   useEffect(() => {
     setImgError(false);
     setImgLoaded(false);
@@ -65,20 +62,10 @@ export function GameCover({
   const showVerifiedImage = Boolean(resolved.verified && resolved.url) && !imgError;
 
   return (
-    <div
-      className={`relative overflow-hidden bg-[#0A0C11] ${className}`}
-      style={{
-        backgroundImage: `radial-gradient(circle at 86% 12%, ${theme.softGlow}, transparent 58%)`,
-      }}
-    >
+    <div className={`relative overflow-hidden bg-[#121318] ${className}`}>
       {showVerifiedImage && resolved.url ? (
         <>
-          {!imgLoaded && (
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-[#10131A]"
-            />
-          )}
+          {!imgLoaded && <div aria-hidden="true" className="absolute inset-0 bg-[#181A22]" />}
           <img
             src={resolved.url}
             alt={game.title}
@@ -87,14 +74,15 @@ export function GameCover({
             decoding="async"
             onLoad={() => setImgLoaded(true)}
             onError={() => setImgError(true)}
-            className={`h-full w-full object-cover object-center transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.03] ${
+            className={`h-full w-full object-cover object-center transition-[opacity,transform] duration-500 ease-out group-hover:scale-[1.045] ${
               imgLoaded ? 'opacity-100' : 'opacity-0'
             }`}
           />
         </>
       ) : (
-        <TypographicSleeve
+        <CartridgeSleeve
           title={game.title}
+          family={family}
           platformLabel={platformLabel}
           manufacturerLabel={manufacturerLabel}
           year={game.year}
@@ -102,35 +90,29 @@ export function GameCover({
           statusLabel={statusLabel}
           accent={theme.accent}
           softGlow={theme.softGlow}
+          deepBg={theme.deepBg}
           role={role}
           showClassification={showClassification}
+          showFamilyEdge={showFamilyEdge}
         />
       )}
 
-      {/* Subtle glass-edge sheen for console sleeve physicality */}
+      {/* Soft glossy rim light */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/[0.08]"
+        className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/[0.1]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/[0.06] to-transparent"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.08] via-transparent to-black/35"
       />
-
-      {/* Manufacturer-colored top hairline on vertical sleeves */}
-      {showFamilyEdge && role === 'cover' && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-85"
-          style={{ backgroundColor: theme.accent }}
-        />
-      )}
     </div>
   );
 }
 
-function TypographicSleeve({
+function CartridgeSleeve({
   title,
+  family,
   platformLabel,
   manufacturerLabel,
   year,
@@ -138,10 +120,13 @@ function TypographicSleeve({
   statusLabel,
   accent,
   softGlow,
+  deepBg,
   role,
   showClassification,
+  showFamilyEdge,
 }: {
   title: string;
+  family: ConsoleFamily;
   platformLabel: string;
   manufacturerLabel: string;
   year: number;
@@ -149,34 +134,36 @@ function TypographicSleeve({
   statusLabel: string;
   accent: string;
   softGlow: string;
+  deepBg: string;
   role: CoverMediaRole;
   showClassification: boolean;
+  showFamilyEdge: boolean;
 }) {
   const isThumb = role === 'thumb';
   const isBanner = role === 'banner';
 
   const statusColor =
     status === 'REAL'
-      ? 'text-[#0EA5FF]'
+      ? '#2DD4BF'
       : status === 'DEMO'
-      ? 'text-[#F5E100]'
-      : 'text-[#D1D5DB]';
+      ? '#FBBF24'
+      : '#D4D4D8';
 
   if (isThumb) {
     return (
       <div
         className="relative flex h-full w-full flex-col justify-between overflow-hidden p-2 select-none"
         style={{
-          background: `radial-gradient(circle at 86% 12%, ${softGlow} 0%, transparent 62%), linear-gradient(168deg, #151923 0%, #08090D 100%)`,
+          background: `radial-gradient(circle at 90% 10%, ${softGlow} 0%, transparent 65%), linear-gradient(155deg, ${deepBg} 0%, #0D0E12 100%)`,
         }}
       >
         <span
-          className="font-mono-tabular truncate text-[10px] font-semibold tracking-[0.06em]"
+          className="font-mono-tabular truncate text-[9.5px] font-bold tracking-[0.06em]"
           style={{ color: accent }}
         >
           {platformLabel}
         </span>
-        <span className="font-display line-clamp-2 text-[13px] leading-[0.98] font-bold tracking-wide text-[#F4F4F6]">
+        <span className="font-display line-clamp-2 text-[13px] leading-[0.95] font-extrabold text-[#F5F2EB]">
           {title}
         </span>
       </div>
@@ -186,51 +173,68 @@ function TypographicSleeve({
   return (
     <div
       className={`relative flex h-full w-full flex-col justify-between overflow-hidden select-none ${
-        isBanner ? 'p-6 sm:p-8' : 'p-4 sm:p-5'
+        isBanner ? 'p-7 sm:p-10' : 'p-4 sm:p-5'
       }`}
       style={{
-        background: `radial-gradient(circle at 84% 16%, ${softGlow} 0%, transparent 58%), linear-gradient(165deg, #151A24 0%, #08090D 100%)`,
+        background: `radial-gradient(ellipse 95% 75% at 88% 8%, ${softGlow} 0%, transparent 62%), linear-gradient(155deg, ${deepBg} 0%, #101116 58%, #09090B 100%)`,
       }}
     >
-      {/* Top row: Platform & Manufacturer */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p
-            className="font-mono-tabular truncate text-xs font-bold tracking-[0.12em]"
-            style={{ color: accent }}
-          >
-            {platformLabel}
-          </p>
-          <p className="mt-0.5 truncate text-xs font-medium text-[#9CA3AF]">
-            {manufacturerLabel}
-          </p>
-        </div>
+      {/* Dot matrix hardware texture */}
+      <div aria-hidden="true" className="evo-dot-grid pointer-events-none absolute inset-0 opacity-70" />
+
+      {/* Large architectural disc/orb behind title */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-10 -bottom-10 rounded-full opacity-[0.14]"
+        style={{
+          width: isBanner ? '260px' : '155px',
+          height: isBanner ? '260px' : '155px',
+          backgroundColor: accent,
+        }}
+      />
+
+      {/* Top colored manufacturer pill strip */}
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <span
+          className="font-mono-tabular inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold tracking-[0.08em] uppercase"
+          style={{
+            backgroundColor: showFamilyEdge ? `${accent}24` : 'rgba(255,255,255,0.08)',
+            color: accent,
+          }}
+        >
+          <FamilyGlyph family={family} color={accent} className="h-3 w-3 shrink-0" />
+          <span className="truncate">{platformLabel}</span>
+        </span>
 
         {showClassification && (
           <span
-            className={`font-mono-tabular shrink-0 text-[10px] font-bold tracking-[0.1em] ${statusColor}`}
+            className="font-mono-tabular shrink-0 text-[9.5px] font-bold tracking-[0.1em]"
+            style={{ color: statusColor }}
           >
             {statusLabel}
           </span>
         )}
       </div>
 
-      {/* Bottom row: Title & Year */}
-      <div className="mt-auto space-y-2 pt-4">
-        <div
-          aria-hidden="true"
-          className="h-[1px] w-8 opacity-70"
-          style={{ backgroundColor: accent }}
-        />
+      {/* Center/Bottom bold editorial title block */}
+      <div className="relative z-10 mt-auto pt-6">
+        <p className="text-[11px] font-medium text-[#B8BAC4]">{manufacturerLabel}</p>
         <p
-          className={`font-display leading-[0.94] font-extrabold tracking-wide text-[#F4F4F6] ${
-            isBanner ? 'text-4xl sm:text-5xl' : 'text-[27px]'
+          className={`font-display mt-1 leading-[0.9] font-extrabold tracking-tight text-[#F5F2EB] ${
+            isBanner ? 'text-4xl sm:text-6xl' : 'text-[28px] sm:text-[32px]'
           }`}
           style={{ textWrap: 'balance' }}
         >
           {title}
         </p>
-        <p className="font-mono-tabular text-xs text-[#9CA3AF]">{year}</p>
+        <div className="mt-3 flex items-center justify-between border-t border-white/[0.1] pt-2">
+          <span className="font-mono-tabular text-[11px] font-semibold text-[#9B9CA6]">{year}</span>
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-8 rounded-full"
+            style={{ backgroundColor: accent }}
+          />
+        </div>
       </div>
     </div>
   );

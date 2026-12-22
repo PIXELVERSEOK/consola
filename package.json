@@ -17,7 +17,8 @@
     "test": "tsx tests/platform.test.ts",
     "daemon:start": "tsx daemon/index.ts",
     "daemon:typecheck": "tsc -p daemon/tsconfig.json --noEmit",
-    "daemon:test": "tsx tests/daemon.test.ts"
+    "daemon:test": "tsx tests/daemon.test.ts",
+    "test:all": "npm test && npm run daemon:test && npm run typecheck && npm run daemon:typecheck"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",

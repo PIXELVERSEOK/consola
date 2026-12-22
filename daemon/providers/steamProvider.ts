@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import type { GameItem } from '../../src/types/evo.ts';
 import type { GameSourceDescriptor } from '../../src/types/platform.ts';
@@ -31,8 +32,16 @@ function getStringField(obj: VdfObject, key: string): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+function canonicalDirKey(dirPath: string): string {
+  try {
+    return fs.realpathSync(dirPath);
+  } catch {
+    return path.resolve(dirPath);
+  }
+}
+
 function collectSteamLibraries(steamRoots: string[]): { rootFound: boolean; libraryDirs: string[] } {
-  const libraries = new Set<string>();
+  const libraries = new Map<string, string>();
   let rootFound = false;
 
   for (const root of steamRoots) {
@@ -43,7 +52,10 @@ function collectSteamLibraries(steamRoots: string[]): { rootFound: boolean; libr
       continue;
     }
     rootFound = true;
-    libraries.add(steamapps);
+    const key = canonicalDirKey(steamapps);
+    if (!libraries.has(key)) {
+      libraries.set(key, steamapps);
+    }
 
     // Inspect libraryfolders.vdf for secondary Steam libraries (SSDs, SD cards, etc.)
     const vdfPath = path.join(steamapps, 'libraryfolders.vdf');
@@ -65,12 +77,15 @@ function collectSteamLibraries(steamRoots: string[]): { rootFound: boolean; libr
       const extraSteamApps = path.join(path.resolve(extraRoot), 'steamapps');
       const stat = safeStatSync(extraSteamApps);
       if (stat && stat.isDirectory()) {
-        libraries.add(extraSteamApps);
+        const extraKey = canonicalDirKey(extraSteamApps);
+        if (!libraries.has(extraKey)) {
+          libraries.set(extraKey, extraSteamApps);
+        }
       }
     }
   }
 
-  return { rootFound, libraryDirs: Array.from(libraries) };
+  return { rootFound, libraryDirs: Array.from(libraries.values()) };
 }
 
 export class SteamProvider implements DaemonGameProvider {
@@ -97,7 +112,7 @@ export class SteamProvider implements DaemonGameProvider {
 
     for (const steamappsDir of libraryDirs) {
       const commonDir = path.join(steamappsDir, 'common');
-      const entries = safeReadDirSync(steamappsDir);
+      const entries = safeReadDirSync(steamappsDir).sort((a, b) => a.name.localeCompare(b.name));
 
       for (const entry of entries) {
         if (!entry.isFile()) continue;

@@ -4,6 +4,13 @@ import { GameItem, GameSourceId, Language } from '../types/evo';
 import { GameSourceDescriptor, PlatformConnectionState } from '../types/platform';
 import { Dictionary } from '../data/i18n';
 import { GameCover } from '../components/GameCover';
+import {
+  ConsoleButton,
+  ConsoleEmptyState,
+  ConsolePageHeader,
+  EVO_INPUT_CLASS,
+  EVO_SELECT_CLASS,
+} from '../components/ConsolePrimitives';
 
 interface PcGamesViewProps {
   games: GameItem[];
@@ -29,6 +36,9 @@ interface PcSourceSpec {
   nameEs: string;
   nameEn: string;
   layer: string;
+  accent: string;
+  glow: string;
+  deepBg: string;
   categoriesEs: string[];
   categoriesEn: string[];
   descEs: string;
@@ -41,48 +51,52 @@ const PC_SOURCES: PcSourceSpec[] = [
     nameEs: 'Steam',
     nameEn: 'Steam',
     layer: 'Proton / Native Linux',
+    accent: '#2DD4BF',
+    glow: 'rgba(45, 212, 191, 0.2)',
+    deepBg: '#101B1B',
     categoriesEs: ['Acción', 'RPG', 'Indie', 'Estrategia'],
     categoriesEn: ['Action', 'RPG', 'Indie', 'Strategy'],
-    descEs:
-      'Escaneo futuro de bibliotecas VDF locales y accesos directos de SteamOS/Flatpak.',
-    descEn:
-      'Future scan of local VDF libraries and SteamOS/Flatpak shortcuts.',
+    descEs: 'Escaneo futuro de bibliotecas VDF locales y accesos directos de SteamOS/Flatpak.',
+    descEn: 'Future scan of local VDF libraries and SteamOS/Flatpak shortcuts.',
   },
   {
     id: 'heroic',
     nameEs: 'Heroic',
     nameEn: 'Heroic',
     layer: 'Wine / GE-Proton',
+    accent: '#FF4D2E',
+    glow: 'rgba(255, 77, 46, 0.2)',
+    deepBg: '#1E1212',
     categoriesEs: ['Epic', 'GOG', 'Amazon'],
     categoriesEn: ['Epic', 'GOG', 'Amazon'],
-    descEs:
-      'Preparado para indexar catálogos de Epic, GOG y Amazon al conectar el daemon Linux.',
-    descEn:
-      'Prepared to index Epic, GOG, and Amazon catalogs once the Linux daemon connects.',
+    descEs: 'Preparado para indexar catálogos de Epic, GOG y Amazon al conectar el daemon Linux.',
+    descEn: 'Prepared to index Epic, GOG, and Amazon catalogs once the Linux daemon connects.',
   },
   {
     id: 'lutris',
     nameEs: 'Lutris',
     nameEn: 'Lutris',
     layer: 'Runners Linux',
+    accent: '#38BDF8',
+    glow: 'rgba(56, 189, 248, 0.19)',
+    deepBg: '#101820',
     categoriesEs: ['Clásicos PC', 'Wine', 'Scripts'],
     categoriesEn: ['PC Classics', 'Wine', 'Scripts'],
-    descEs:
-      'Compatibilidad prevista para instaladores y runners administrados desde Lutris.',
-    descEn:
-      'Planned compatibility for installers and runners managed in Lutris.',
+    descEs: 'Compatibilidad prevista para instaladores y runners administrados desde Lutris.',
+    descEn: 'Planned compatibility for installers and runners managed in Lutris.',
   },
   {
     id: 'linux-native',
     nameEs: 'Nativos',
     nameEn: 'Native',
     layer: 'Linux / AppImage / Flatpak',
+    accent: '#FBBF24',
+    glow: 'rgba(251, 191, 36, 0.18)',
+    deepBg: '#1C1610',
     categoriesEs: ['Native ELF', 'AppImage', 'Flatpak'],
     categoriesEn: ['Native ELF', 'AppImage', 'Flatpak'],
-    descEs:
-      'Detección futura de ejecutables en la carpeta raíz definida en Configuración.',
-    descEn:
-      'Future executable detection in the root folder defined in Settings.',
+    descEs: 'Detección futura de ejecutables en la carpeta raíz definida en Configuración.',
+    descEn: 'Future executable detection in the root folder defined in Settings.',
   },
 ];
 
@@ -155,7 +169,7 @@ export function PcGamesView({
       return `${desc.gameCount} ${language === 'es' ? 'TÍTULOS' : 'TITLES'}`;
     }
     if (desc.status === 'error') {
-      return language === 'es' ? 'ERROR' : 'ERROR';
+      return 'ERROR';
     }
     if (desc.status === 'unavailable') {
       return language === 'es' ? 'DESCONECTADO' : 'DISCONNECTED';
@@ -164,49 +178,47 @@ export function PcGamesView({
   };
 
   return (
-    <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[2040px] space-y-8 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
-        {/* Header */}
-        <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-6 md:flex-row md:items-end">
-          <div>
-            <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
-              {dict.pcGames.title}
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm text-[#8C93A3]">
-              {dict.pcGames.subtitle}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {isLinuxConnected && onRescanLibrary && (
-              <button
-                type="button"
-                onClick={onRescanLibrary}
-                disabled={libraryLoading}
-                className="flex h-9 items-center gap-2 bg-white/[0.06] px-3.5 text-xs font-semibold text-[#F4F4F6] ring-1 ring-inset ring-white/[0.1] transition-colors hover:bg-white/[0.12] disabled:opacity-50"
+    <div className="evo-view-enter">
+      <div className="mx-auto max-w-[1960px] space-y-8 px-4 pt-6 pb-12 sm:px-6 lg:px-10 2xl:px-14">
+        <ConsolePageHeader
+          kicker={language === 'es' ? 'PLATAFORMAS DE ESCRITORIO' : 'DESKTOP LAUNCHERS'}
+          title={dict.pcGames.title}
+          subtitle={dict.pcGames.subtitle}
+          actions={
+            <div className="flex flex-wrap items-center gap-3">
+              {isLinuxConnected && onRescanLibrary && (
+                <ConsoleButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={onRescanLibrary}
+                  disabled={libraryLoading}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 text-[#2DD4BF] ${libraryLoading ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{language === 'es' ? 'Actualizar' : 'Rescan'}</span>
+                </ConsoleButton>
+              )}
+              <span
+                className={`font-mono-tabular rounded-full px-4 py-1.5 text-[11px] font-bold tracking-[0.08em] ${
+                  isLinuxConnected
+                    ? 'bg-[#2DD4BF]/16 text-[#2DD4BF]'
+                    : 'bg-[#FBBF24]/16 text-[#FBBF24]'
+                }`}
               >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 text-[#0EA5FF] ${libraryLoading ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{language === 'es' ? 'Actualizar' : 'Rescan'}</span>
-              </button>
-            )}
-            <span
-              className={`font-mono-tabular text-xs font-semibold ${
-                isLinuxConnected ? 'text-[#0EA5FF]' : 'text-[#F5E100]'
-              }`}
-            >
-              {isLinuxConnected
-                ? `${language === 'es' ? 'DAEMON CONECTADO' : 'DAEMON CONNECTED'} · ${pcGames.length} ${language === 'es' ? 'TÍTULOS' : 'TITLES'}`
-                : language === 'es'
-                ? `NO DETECTADO · ${connection.mode.toUpperCase()}`
-                : `NOT DETECTED · ${connection.mode.toUpperCase()}`}
-            </span>
-          </div>
-        </header>
+                {isLinuxConnected
+                  ? `${language === 'es' ? 'DAEMON CONECTADO' : 'DAEMON CONNECTED'} · ${pcGames.length} ${language === 'es' ? 'TÍTULOS' : 'TITLES'}`
+                  : language === 'es'
+                  ? `NO DETECTADO · ${connection.mode.toUpperCase()}`
+                  : `NOT DETECTED · ${connection.mode.toUpperCase()}`}
+              </span>
+            </div>
+          }
+        />
 
-        {/* Launcher Shelf (Live descriptors from active EvoPlatform) */}
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Monumental 4-Tile Hardware Launcher Deck */}
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {PC_SOURCES.map((source) => {
             const active = selectedSource === source.id;
             const desc = sourceDescriptorById[source.id];
@@ -218,32 +230,42 @@ export function PcGamesView({
                 onClick={() =>
                   setSelectedSource((prev) => (prev === source.id ? 'all' : source.id))
                 }
-                className={`evo-tile flex flex-col justify-between p-5 text-left transition-colors ${
+                className={`evo-tile group relative flex min-h-[168px] flex-col justify-between overflow-hidden rounded-3xl border p-6 text-left transition-colors ${
                   active
-                    ? 'bg-[#151A25] ring-1 ring-inset ring-[#F5E100]'
-                    : 'bg-[#0C0E13] hover:bg-[#141925]'
+                    ? 'border-[#FF4D2E] ring-2 ring-[#FF4D2E]/40'
+                    : 'border-white/[0.08] hover:border-white/[0.22]'
                 }`}
+                style={{
+                  backgroundImage: `radial-gradient(circle at 95% 0%, ${source.glow} 0%, transparent 62%), linear-gradient(160deg, ${source.deepBg} 0%, #0E0F14 100%)`,
+                }}
               >
-                <div className="flex items-baseline justify-between gap-2">
-                  <h2
-                    className={`font-display text-3xl font-extrabold ${
-                      active ? 'text-[#F5E100]' : 'text-[#F4F4F6]'
-                    }`}
-                  >
-                    {language === 'es' ? source.nameEs : source.nameEn}
-                  </h2>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2
+                      className={`font-display text-4xl leading-none font-extrabold tracking-wide ${
+                        active ? 'text-[#FF4D2E]' : 'text-[#F5F2EB]'
+                      }`}
+                    >
+                      {language === 'es' ? source.nameEs : source.nameEn}
+                    </h2>
+                    <p
+                      className="font-mono-tabular mt-1.5 text-[11px] font-semibold"
+                      style={{ color: source.accent }}
+                    >
+                      {source.layer}
+                    </p>
+                  </div>
                   <span
-                    className={`font-mono-tabular text-[11px] font-semibold ${
-                      isAvailable ? 'text-[#0EA5FF]' : 'text-[#8C93A3]'
+                    className={`font-mono-tabular shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                      isAvailable
+                        ? 'bg-[#2DD4BF]/18 text-[#2DD4BF]'
+                        : 'bg-white/[0.07] text-[#B8BAC4]'
                     }`}
                   >
                     {sourceStatusLabel(source.id)}
                   </span>
                 </div>
-                <p className="mt-1 text-xs font-medium text-[#0EA5FF]">
-                  {source.layer}
-                </p>
-                <p className="mt-3 text-xs leading-relaxed text-[#9CA3AF]">
+                <p className="mt-4 text-xs leading-relaxed text-[#B8BAC4]">
                   {desc?.reason || (language === 'es' ? source.descEs : source.descEn)}
                 </p>
               </button>
@@ -251,12 +273,12 @@ export function PcGamesView({
           })}
         </section>
 
-        {/* Search, Installation State, and Favorites Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-white/[0.07] py-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[220px] flex-1 sm:w-72 sm:flex-none">
+        {/* Floating Pill Toolbar */}
+        <div className="evo-panel flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
+          <div className="flex flex-1 flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#8C93A3]"
+                className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#9B9CA6]"
                 aria-hidden="true"
               />
               <input
@@ -264,18 +286,16 @@ export function PcGamesView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={
-                  language === 'es'
-                    ? 'Buscar en biblioteca PC…'
-                    : 'Search PC library…'
+                  language === 'es' ? 'Buscar en biblioteca PC…' : 'Search PC library…'
                 }
-                className="h-10 w-full bg-[#0C0E13] pr-8 pl-9 text-sm text-[#F4F4F6] placeholder-[#8C93A3] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+                className={`${EVO_INPUT_CLASS} w-full pr-10 pl-11`}
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label={language === 'es' ? 'Limpiar búsqueda' : 'Clear search'}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#8C93A3] hover:text-[#F4F4F6]"
+                  className="absolute top-1/2 right-3.5 -translate-y-1/2 text-[#9B9CA6] hover:text-[#F5F2EB]"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -288,14 +308,10 @@ export function PcGamesView({
                 setInstallFilter(e.target.value as 'all' | 'installed' | 'uninstalled')
               }
               aria-label={language === 'es' ? 'Estado de instalación' : 'Installation status'}
-              className="h-10 bg-[#0C0E13] px-3.5 text-xs font-medium text-[#F4F4F6] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+              className={`${EVO_SELECT_CLASS} text-xs font-semibold`}
             >
-              <option value="all">
-                {language === 'es' ? 'Todos los estados' : 'All states'}
-              </option>
-              <option value="installed">
-                {language === 'es' ? 'Instalados' : 'Installed'}
-              </option>
+              <option value="all">{language === 'es' ? 'Todos los estados' : 'All states'}</option>
+              <option value="installed">{language === 'es' ? 'Instalados' : 'Installed'}</option>
               <option value="uninstalled">
                 {language === 'es' ? 'No instalados' : 'Not installed'}
               </option>
@@ -305,10 +321,10 @@ export function PcGamesView({
               type="button"
               onClick={() => setOnlyFavorites((prev) => !prev)}
               aria-pressed={onlyFavorites}
-              className={`flex h-10 items-center gap-2 px-3.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-5 text-xs font-bold whitespace-nowrap transition-colors ${
                 onlyFavorites
-                  ? 'bg-[#F5E100] text-[#070709]'
-                  : 'bg-[#0C0E13] text-[#C9CED8] ring-1 ring-inset ring-white/[0.08] hover:text-[#F4F4F6]'
+                  ? 'bg-[#FF4D2E] text-[#F5F2EB] shadow-[0_8px_22px_rgba(255,77,46,0.3)]'
+                  : 'bg-white/[0.06] text-[#F5F2EB] hover:bg-white/[0.12]'
               }`}
             >
               <Heart
@@ -320,22 +336,22 @@ export function PcGamesView({
           </div>
 
           {hasActiveFilter && (
-            <button
-              type="button"
+            <ConsoleButton
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 setSelectedSource('all');
                 setInstallFilter('all');
                 setOnlyFavorites(false);
                 setSearchQuery('');
               }}
-              className="h-9 bg-white/[0.06] px-3.5 text-xs font-semibold text-[#F4F4F6] hover:bg-white/[0.12]"
             >
               {dict.library.resetFilters}
-            </button>
+            </ConsoleButton>
           )}
         </div>
 
-        {/* Real PC Library Grid OR Honest Empty Library Canvas */}
+        {/* Real PC Library Grid OR Honest Empty State + Detection Sidebar */}
         <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
           {filteredPcGames.length > 0 ? (
             <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
@@ -348,7 +364,7 @@ export function PcGamesView({
                         type="button"
                         data-game-id={game.id}
                         onClick={() => onOpenGame(game)}
-                        className="evo-tile block w-full overflow-hidden text-left shadow-[0_14px_34px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.07] hover:ring-[#F5E100]"
+                        className="evo-tile block w-full overflow-hidden rounded-2xl text-left shadow-[0_18px_40px_rgba(0,0,0,0.48)] ring-1 ring-white/[0.09] hover:ring-[#FF4D2E]"
                       >
                         <GameCover
                           game={game}
@@ -361,24 +377,27 @@ export function PcGamesView({
                         type="button"
                         onClick={() => onToggleFavorite(game.id)}
                         aria-label={isFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd}
-                        className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-[#070709]/80 backdrop-blur-sm transition-all ${
+                        className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all ${
                           isFav
-                            ? 'text-[#F5E100] ring-1 ring-[#F5E100]/60'
-                            : 'text-[#C9CED8] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#F4F4F6]'
+                            ? 'bg-[#FF4D2E] text-[#F5F2EB] shadow-md'
+                            : 'bg-[#09090B]/70 text-[#F5F2EB] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#09090B]'
                         }`}
                       >
-                        <Heart className={`h-3.5 w-3.5 ${isFav ? 'fill-current' : ''}`} aria-hidden="true" />
+                        <Heart
+                          className={`h-3.5 w-3.5 ${isFav ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
                       </button>
                     </div>
-                    <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                      <h3 className="truncate text-sm font-semibold text-[#F4F4F6] group-hover:text-[#F5E100]">
+                    <div className="mt-3 flex items-baseline justify-between gap-2 px-0.5">
+                      <h3 className="truncate text-sm font-bold text-[#F5F2EB] transition-colors group-hover:text-[#FF4D2E]">
                         {game.title}
                       </h3>
-                      <span className="font-mono-tabular shrink-0 text-[11px] font-semibold text-[#0EA5FF]">
+                      <span className="font-mono-tabular shrink-0 text-[11px] font-semibold text-[#2DD4BF]">
                         {game.sourceId}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-[#8C93A3]">
+                    <p className="mt-0.5 px-0.5 text-xs text-[#9B9CA6]">
                       {game.installState === 'installed'
                         ? language === 'es'
                           ? 'Instalado'
@@ -392,62 +411,60 @@ export function PcGamesView({
               })}
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center bg-[#0C0E13] px-6 py-16 text-center">
-              <MonitorPlay
-                className="h-11 w-11 text-[#8C93A3]"
-                aria-hidden="true"
-              />
-              <h2 className="font-display mt-4 text-4xl font-bold text-[#F4F4F6]">
-                {activeSourceSpec
+            <ConsoleEmptyState
+              icon={<MonitorPlay className="h-6 w-6" aria-hidden="true" />}
+              title={
+                activeSourceSpec
                   ? `${language === 'es' ? activeSourceSpec.nameEs : activeSourceSpec.nameEn} · ${dict.pcGames.emptyTitle}`
-                  : dict.pcGames.emptyTitle}
-              </h2>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#9CA3AF]">
-                {libraryError || dict.pcGames.honestyBanner}
-              </p>
-              <p className="font-mono-tabular mt-4 text-xs text-[#8C93A3]">
-                {libraryRootPath}
-              </p>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={onConfigurePaths}
-                  className="flex h-12 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold text-[#070709] transition-all hover:brightness-105"
-                >
-                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                  <span>{dict.pcGames.configurePaths}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onCheckConnection}
-                  className="flex h-12 items-center gap-2 bg-white/[0.08] px-6 text-xs font-semibold text-[#F4F4F6] transition-colors hover:bg-white/[0.14]"
-                >
-                  <PlugZap className="h-4 w-4 text-[#0EA5FF]" aria-hidden="true" />
-                  <span>{dict.pcGames.checkConnection}</span>
-                </button>
-              </div>
-            </div>
+                  : dict.pcGames.emptyTitle
+              }
+              description={`${libraryError || dict.pcGames.honestyBanner} (${libraryRootPath})`}
+              accent="blue"
+              action={
+                <>
+                  <ConsoleButton variant="primary" size="lg" onClick={onConfigurePaths}>
+                    <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                    <span>{dict.pcGames.configurePaths}</span>
+                  </ConsoleButton>
+                  <ConsoleButton variant="secondary" size="lg" onClick={onCheckConnection}>
+                    <PlugZap className="h-4 w-4 text-[#2DD4BF]" aria-hidden="true" />
+                    <span>{dict.pcGames.checkConnection}</span>
+                  </ConsoleButton>
+                </>
+              }
+            />
           )}
 
-          {/* Right PC Environment Specification Panel */}
-          <aside className="space-y-5 bg-[#0C0E13] p-6">
-            <h3 className="font-display text-2xl font-bold text-[#F4F4F6]">
+          {/* Right Detection Status Panel */}
+          <aside className="evo-panel-strong self-start rounded-[28px] p-6 xl:sticky xl:top-24">
+            <h3 className="font-display text-3xl font-extrabold tracking-wide text-[#F5F2EB]">
               {language === 'es' ? 'Estado de detección' : 'Detection status'}
             </h3>
-            <dl className="divide-y divide-white/[0.06] text-xs">
+            <dl className="mt-5 space-y-2.5 text-xs">
               {PC_SOURCES.map((src) => {
                 const desc = sourceDescriptorById[src.id];
+                const available = desc?.status === 'available';
                 return (
-                  <div key={src.id} className="flex items-center justify-between py-3">
-                    <dt className="font-semibold text-[#E5E7EB]">
-                      {language === 'es' ? src.nameEs : src.nameEn}
+                  <div
+                    key={src.id}
+                    className="flex items-center justify-between rounded-2xl bg-white/[0.04] px-4 py-3"
+                  >
+                    <dt className="flex items-center gap-2.5 font-semibold text-[#F5F2EB]">
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: src.accent }}
+                      />
+                      <span>{language === 'es' ? src.nameEs : src.nameEn}</span>
                     </dt>
                     <dd
-                      className={`font-mono-tabular ${
-                        desc?.status === 'available' ? 'text-[#0EA5FF]' : 'text-[#8C93A3]'
+                      className={`font-mono-tabular rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        available
+                          ? 'bg-[#2DD4BF]/18 text-[#2DD4BF]'
+                          : 'bg-white/[0.06] text-[#9B9CA6]'
                       }`}
                     >
-                      {desc?.status === 'available'
+                      {available
                         ? `${desc.installedCount}/${desc.gameCount}`
                         : language === 'es'
                         ? 'No detectado'
@@ -457,11 +474,11 @@ export function PcGamesView({
                 );
               })}
             </dl>
-            <div className="border-t border-white/[0.07] pt-4">
-              <p className="text-xs font-medium text-[#9CA3AF]">
+            <div className="mt-6 border-t border-white/[0.08] pt-5">
+              <p className="font-mono-tabular text-[10px] font-bold tracking-[0.14em] text-[#9B9CA6] uppercase">
                 {language === 'es' ? 'Categorías previstas' : 'Planned categories'}
               </p>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#D1D5DB]">
+              <div className="mt-3 flex flex-wrap gap-1.5">
                 {(activeSourceSpec
                   ? language === 'es'
                     ? activeSourceSpec.categoriesEs
@@ -469,8 +486,15 @@ export function PcGamesView({
                   : language === 'es'
                   ? ['Acción', 'RPG', 'Indie', 'Estrategia', 'Epic', 'GOG', 'Native ELF']
                   : ['Action', 'RPG', 'Indie', 'Strategy', 'Epic', 'GOG', 'Native ELF']
-                ).join(' · ')}
-              </p>
+                ).map((cat) => (
+                  <span
+                    key={cat}
+                    className="rounded-full bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-[#D6D3CB]"
+                  >
+                    {cat}
+                  </span>
+                ))}
+              </div>
             </div>
           </aside>
         </section>

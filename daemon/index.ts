@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { getDefaultConfigPath, loadDaemonConfig, saveDaemonConfig } from './config.ts';
 import { DaemonLogger } from './logger.ts';
 import { EvoDaemonServer } from './server.ts';
@@ -18,14 +19,23 @@ function parseArgs(argv: string[]): CliArgs {
     if (arg === '--status') command = 'status';
     else if (arg === '--diagnostics') command = 'diagnostics';
     else if (arg === '--rescan') command = 'rescan';
-    else if (arg === '--config' && argv[i + 1]) {
-      configPath = argv[i + 1];
-      i += 1;
-    } else if (arg === '--port' && argv[i + 1]) {
-      const parsed = Number.parseInt(argv[i + 1], 10);
-      if (Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535) {
-        portOverride = parsed;
+    else if (arg === '--config') {
+      const next = argv[i + 1];
+      if (!next || !next.trim()) {
+        throw new Error('La opción --config requiere una ruta válida.');
       }
+      configPath = next;
+      i += 1;
+    } else if (arg === '--port') {
+      const rawPort = argv[i + 1];
+      if (!rawPort || !/^\d+$/.test(rawPort)) {
+        throw new Error(`Puerto inválido para --port: "${rawPort ?? ''}". Debe ser un entero entre 1024 y 65535.`);
+      }
+      const parsed = Number.parseInt(rawPort, 10);
+      if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
+        throw new Error(`Puerto fuera de rango para --port: ${parsed}. Debe estar entre 1024 y 65535.`);
+      }
+      portOverride = parsed;
       i += 1;
     }
   }
@@ -59,7 +69,15 @@ async function queryDaemon(baseUrl: string, route: string, method: 'GET' | 'POST
 }
 
 async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
+  let args: CliArgs;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    console.error(`[EVO] ERROR: ${err instanceof Error ? err.message : String(err)}`);
+    process.exitCode = 1;
+    return;
+  }
+
   const config = loadDaemonConfig(args.configPath);
   if (args.portOverride !== null) {
     config.port = args.portOverride;
@@ -79,9 +97,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Ensure default config exists on disk so users can inspect/edit scan directories
+  // Create default config ONLY when absent so a hand-edited malformed file is never silently wiped
   try {
-    saveDaemonConfig(config, args.configPath);
+    if (!fs.existsSync(args.configPath)) {
+      saveDaemonConfig(config, args.configPath);
+    }
   } catch {
     // Non-fatal if config path is read-only
   }

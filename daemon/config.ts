@@ -197,8 +197,17 @@ export function loadDaemonConfig(configPath: string = getDefaultConfigPath()): E
     }
     const content = fs.readFileSync(configPath, 'utf8');
     const parsed: unknown = JSON.parse(content);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      console.warn(
+        `[EVO] ADVERTENCIA: ${configPath} no contiene un objeto JSON válido; se usan valores por defecto sin sobrescribir el archivo.`
+      );
+      return defaults;
+    }
     return normalizeConfig(parsed, defaults);
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[EVO] ADVERTENCIA: no se pudo leer/parsear ${configPath} (${err instanceof Error ? err.message : String(err)}); se usan valores por defecto sin sobrescribir el archivo.`
+    );
     return defaults;
   }
 }

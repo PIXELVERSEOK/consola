@@ -18,6 +18,7 @@ import { PerformanceProfileResult, PlatformConnectionState } from '../types/plat
 import { CONSOLES_BY_ID } from '../data/consoles';
 import { Dictionary } from '../data/i18n';
 import { GameCover } from './GameCover';
+import { ConsoleButton, ConsoleKbd } from './ConsolePrimitives';
 
 interface QuickMenuOverlayProps {
   open: boolean;
@@ -62,11 +63,11 @@ export function QuickMenuOverlay({
 
   if (!open) return null;
 
-  const profiles: { id: PerformanceProfileId; label: string }[] = [
-    { id: 'silent', label: dict.performance.profileSilent },
-    { id: 'balanced', label: dict.performance.profileBalanced },
-    { id: 'performance', label: dict.performance.profilePerf },
-    { id: 'custom', label: dict.performance.profileCustom },
+  const profiles: { id: PerformanceProfileId; label: string; bars: number }[] = [
+    { id: 'silent', label: dict.performance.profileSilent, bars: 1 },
+    { id: 'balanced', label: dict.performance.profileBalanced, bars: 2 },
+    { id: 'performance', label: dict.performance.profilePerf, bars: 3 },
+    { id: 'custom', label: dict.performance.profileCustom, bars: 4 },
   ];
 
   const isLinuxConnected =
@@ -77,117 +78,116 @@ export function QuickMenuOverlay({
       role="dialog"
       aria-modal="true"
       aria-labelledby="evo-quick-menu-title"
-      className="fixed inset-0 z-[60] flex justify-end bg-[#040406]/78 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex justify-end bg-black/72 p-3 backdrop-blur-md sm:p-4"
       onClick={onClose}
     >
       <div
-        className="evo-modal-enter flex h-full w-full max-w-[430px] flex-col justify-between overflow-y-auto border-l border-white/[0.1] bg-[#090B10] shadow-[-24px_0_72px_rgba(0,0,0,0.85)]"
+        className="evo-sheet-enter evo-panel-strong flex h-full w-full max-w-[420px] flex-col justify-between overflow-y-auto rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="space-y-7 p-6 sm:p-7">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-5">
+        <div className="space-y-6 p-6">
+          <div className="flex items-start justify-between gap-4">
             <div>
+              <p className="font-mono-tabular text-[10px] font-bold tracking-[0.2em] text-[#FF4D2E] uppercase">
+                CONTROL CENTER
+              </p>
               <h2
                 id="evo-quick-menu-title"
-                className="font-display text-3xl font-extrabold tracking-[0.06em] text-[#F5E100]"
+                className="font-display mt-1 text-4xl leading-none font-extrabold text-[#F5F2EB]"
               >
                 {dict.quickMenu.title}
               </h2>
-              <p className="mt-1 text-xs text-[#8C93A3]">{dict.quickMenu.subtitle}</p>
+              <p className="mt-1.5 text-xs text-[#9B9CA6]">{dict.quickMenu.subtitle}</p>
             </div>
             <button
               ref={firstBtnRef}
               type="button"
               onClick={onClose}
               aria-label={dict.quickMenu.close}
-              className="flex h-10 w-10 shrink-0 items-center justify-center bg-white/[0.05] text-[#D1D5DB] transition-colors hover:bg-[#F5E100] hover:text-[#070709]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[#F5F2EB] transition-colors hover:bg-[#FF4D2E]"
             >
               <X className="h-4.5 w-4.5" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Primary Quick Navigation */}
           <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
+            <ConsoleButton
+              variant="primary"
+              size="lg"
               onClick={() => {
                 onClose();
                 onGoHome();
               }}
-              className="flex h-12 items-center justify-center gap-2 bg-[#F5E100] px-4 text-xs font-bold tracking-wide text-[#070709] transition-all hover:brightness-105"
+              className="w-full"
             >
               <Home className="h-4 w-4" aria-hidden="true" />
               <span>{dict.quickMenu.goHome}</span>
-            </button>
-            <button
-              type="button"
+            </ConsoleButton>
+            <ConsoleButton
+              variant="secondary"
+              size="lg"
               onClick={() => {
                 onClose();
                 onOpenSettings();
               }}
-              className="flex h-12 items-center justify-center gap-2 bg-white/[0.06] px-4 text-xs font-semibold text-[#F4F4F6] transition-colors hover:bg-white/[0.12]"
+              className="w-full"
             >
               <Settings className="h-4 w-4" aria-hidden="true" />
               <span>{dict.quickMenu.openSettings}</span>
-            </button>
+            </ConsoleButton>
           </div>
 
-          {/* Active Game Context */}
           <section className="space-y-2.5">
-            <p className="text-xs font-semibold tracking-[0.08em] text-[#9CA3AF]">
+            <p className="font-mono-tabular text-[10.5px] font-bold tracking-[0.16em] text-[#9B9CA6] uppercase">
               {dict.quickMenu.currentGame}
             </p>
             {currentGame ? (
-              <div className="flex items-center gap-3.5 bg-[#121620] p-3">
+              <div className="flex items-center gap-3.5 rounded-2xl bg-white/[0.05] p-3 ring-1 ring-inset ring-white/[0.08]">
                 <GameCover
                   game={currentGame}
                   role="thumb"
                   showFamilyEdge={false}
-                  className="h-16 w-12 shrink-0"
+                  className="h-16 w-12 shrink-0 rounded-xl"
                 />
                 <div className="min-w-0">
-                  <p className="font-display truncate text-2xl font-bold text-[#F4F4F6]">
+                  <p className="font-display truncate text-2xl font-bold text-[#F5F2EB]">
                     {currentGame.title}
                   </p>
-                  <p className="text-xs text-[#9CA3AF]">
+                  <p className="font-mono-tabular text-xs text-[#9B9CA6]">
                     {CONSOLES_BY_ID[currentGame.platformId]?.shortName} · {currentGame.year}
                   </p>
                 </div>
               </div>
             ) : (
-              <p className="bg-[#121620] px-4 py-3.5 text-xs text-[#9CA3AF]">
+              <p className="rounded-2xl bg-white/[0.04] px-4 py-3.5 text-xs text-[#9B9CA6]">
                 {dict.quickMenu.noActiveGame}
               </p>
             )}
           </section>
 
-          {/* Real Connection State */}
-          <section className="space-y-2 border-y border-white/[0.07] py-4">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#8C93A3]">{dict.quickMenu.connectionState}</span>
-              <span
-                className={`font-mono-tabular font-semibold ${
-                  isLinuxConnected
-                    ? 'text-[#0EA5FF]'
-                    : connection.status === 'ERROR'
-                    ? 'text-red-400'
-                    : 'text-[#F5E100]'
-                }`}
-              >
-                {connection.mode.toUpperCase()} · {connection.status}
-              </span>
-            </div>
-            {connection.errorMessage && (
-              <p className="text-[11px] leading-relaxed text-red-300/90">
-                {connection.errorMessage}
-              </p>
-            )}
+          <section className="flex items-center justify-between rounded-2xl bg-white/[0.04] px-4 py-3 text-xs ring-1 ring-inset ring-white/[0.07]">
+            <span className="text-[#9B9CA6]">{dict.quickMenu.connectionState}</span>
+            <span
+              className={`font-mono-tabular font-bold ${
+                isLinuxConnected
+                  ? 'text-[#2DD4BF]'
+                  : connection.status === 'ERROR'
+                  ? 'text-red-300'
+                  : 'text-[#FBBF24]'
+              }`}
+            >
+              {connection.mode.toUpperCase()} · {connection.status}
+            </span>
           </section>
 
-          {/* Performance Profile Switcher */}
+          {connection.errorMessage && (
+            <p className="text-[11px] leading-relaxed text-red-300/90">
+              {connection.errorMessage}
+            </p>
+          )}
+
           <section className="space-y-3">
-            <p className="text-xs font-semibold tracking-[0.08em] text-[#9CA3AF]">
+            <p className="font-mono-tabular text-[10.5px] font-bold tracking-[0.16em] text-[#9B9CA6] uppercase">
               {dict.quickMenu.performanceProfile}
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -197,21 +197,34 @@ export function QuickMenuOverlay({
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() =>
-                      onUpdatePerformance({ ...performance, activeProfile: p.id })
-                    }
-                    className={`h-12 px-3 text-xs font-semibold transition-colors ${
+                    onClick={() => onUpdatePerformance({ ...performance, activeProfile: p.id })}
+                    className={`flex h-12 items-center justify-between rounded-2xl px-3.5 text-xs font-semibold ring-1 ring-inset transition-all ${
                       active
-                        ? 'bg-[#0EA5FF] text-[#070709]'
-                        : 'bg-white/[0.06] text-[#E5E7EB] hover:bg-white/[0.12]'
+                        ? 'bg-[#FF4D2E] text-[#F5F2EB] ring-[#FF4D2E]'
+                        : 'bg-white/[0.05] text-[#D4D2CA] ring-white/[0.08] hover:bg-white/[0.1]'
                     }`}
                   >
-                    {p.label}
+                    <span className="truncate">{p.label}</span>
+                    <span className="ml-2 flex items-end gap-0.5" aria-hidden="true">
+                      {[1, 2, 3, 4].map((step) => (
+                        <span
+                          key={step}
+                          className={`w-1 rounded-full ${
+                            step <= p.bars
+                              ? active
+                                ? 'bg-[#F5F2EB]'
+                                : 'bg-white/45'
+                              : 'bg-white/12'
+                          }`}
+                          style={{ height: `${5 + step * 2.5}px` }}
+                        />
+                      ))}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <p className="text-xs leading-relaxed text-[#9CA3AF]">
+            <p className="text-xs leading-relaxed text-[#9B9CA6]">
               {profileFeedback
                 ? profileFeedback.message
                 : isLinuxConnected
@@ -220,63 +233,58 @@ export function QuickMenuOverlay({
             </p>
           </section>
 
-          {/* Quick Settings */}
-          <section className="space-y-2.5">
-            <p className="text-xs font-semibold tracking-[0.08em] text-[#9CA3AF]">
+          <section className="space-y-2">
+            <p className="font-mono-tabular text-[10.5px] font-bold tracking-[0.16em] text-[#9B9CA6] uppercase">
               {dict.quickMenu.quickSettings}
             </p>
-            <div className="divide-y divide-white/[0.06] border-y border-white/[0.07]">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={onToggleFullscreen}
-                className="flex h-12 w-full items-center justify-between text-xs text-[#D1D5DB] hover:text-[#F4F4F6]"
+                className="flex flex-col justify-between gap-2 rounded-2xl bg-white/[0.05] p-3.5 text-left text-xs ring-1 ring-inset ring-white/[0.08] transition-colors hover:bg-white/[0.1]"
               >
-                <span className="flex items-center gap-2.5">
+                <span className="flex items-center justify-between">
                   {isFullscreen ? (
-                    <Minimize2 className="h-4 w-4 text-[#0EA5FF]" aria-hidden="true" />
+                    <Minimize2 className="h-4 w-4 text-[#FF4D2E]" aria-hidden="true" />
                   ) : (
-                    <Maximize2 className="h-4 w-4 text-[#0EA5FF]" aria-hidden="true" />
+                    <Maximize2 className="h-4 w-4 text-[#2DD4BF]" aria-hidden="true" />
                   )}
-                  <span>{dict.quickMenu.fullscreen}</span>
+                  <span className="font-mono-tabular font-bold text-[#F5F2EB]">
+                    {isFullscreen ? 'ON' : 'OFF'}
+                  </span>
                 </span>
-                <span className="font-mono-tabular font-semibold text-[#F5E100]">
-                  {isFullscreen ? 'ON' : 'OFF'}
-                </span>
+                <span className="font-medium text-[#D4D2CA]">{dict.quickMenu.fullscreen}</span>
               </button>
 
               <button
                 type="button"
-                onClick={() =>
-                  onUpdateSettings({ uiSoundsEnabled: !settings.uiSoundsEnabled })
-                }
-                className="flex h-12 w-full items-center justify-between text-xs text-[#D1D5DB] hover:text-[#F4F4F6]"
+                onClick={() => onUpdateSettings({ uiSoundsEnabled: !settings.uiSoundsEnabled })}
+                className="flex flex-col justify-between gap-2 rounded-2xl bg-white/[0.05] p-3.5 text-left text-xs ring-1 ring-inset ring-white/[0.08] transition-colors hover:bg-white/[0.1]"
               >
-                <span className="flex items-center gap-2.5">
+                <span className="flex items-center justify-between">
                   {settings.uiSoundsEnabled ? (
-                    <Volume2 className="h-4 w-4 text-[#0EA5FF]" aria-hidden="true" />
+                    <Volume2 className="h-4 w-4 text-[#2DD4BF]" aria-hidden="true" />
                   ) : (
-                    <VolumeX className="h-4 w-4 text-[#6E7687]" aria-hidden="true" />
+                    <VolumeX className="h-4 w-4 text-[#7E808C]" aria-hidden="true" />
                   )}
-                  <span>{dict.quickMenu.sounds}</span>
+                  <span className="font-mono-tabular font-bold text-[#F5F2EB]">
+                    {settings.uiSoundsEnabled ? 'ON' : 'OFF'}
+                  </span>
                 </span>
-                <span className="font-mono-tabular font-semibold text-[#F5E100]">
-                  {settings.uiSoundsEnabled ? 'ON' : 'OFF'}
-                </span>
+                <span className="font-medium text-[#D4D2CA]">{dict.quickMenu.sounds}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() =>
-                  onUpdateSettings({
-                    language: settings.language === 'es' ? 'en' : 'es',
-                  })
+                  onUpdateSettings({ language: settings.language === 'es' ? 'en' : 'es' })
                 }
-                className="flex h-12 w-full items-center justify-between text-xs text-[#D1D5DB] hover:text-[#F4F4F6]"
+                className="flex flex-col justify-between gap-2 rounded-2xl bg-white/[0.05] p-3.5 text-left text-xs ring-1 ring-inset ring-white/[0.08] transition-colors hover:bg-white/[0.1]"
               >
-                <span>{dict.quickMenu.language}</span>
-                <span className="font-mono-tabular font-semibold text-[#0EA5FF]">
+                <span className="font-mono-tabular font-bold text-[#FF4D2E]">
                   {settings.language.toUpperCase()}
                 </span>
+                <span className="font-medium text-[#D4D2CA]">{dict.quickMenu.language}</span>
               </button>
 
               <button
@@ -291,34 +299,27 @@ export function QuickMenuOverlay({
                         : 'standard',
                   })
                 }
-                className="flex h-12 w-full items-center justify-between text-xs text-[#D1D5DB] hover:text-[#F4F4F6]"
+                className="flex flex-col justify-between gap-2 rounded-2xl bg-white/[0.05] p-3.5 text-left text-xs ring-1 ring-inset ring-white/[0.08] transition-colors hover:bg-white/[0.1]"
               >
-                <span>{dict.quickMenu.scale}</span>
-                <span className="font-mono-tabular font-semibold text-[#F5E100]">
+                <span className="font-mono-tabular font-bold text-[#2DD4BF]">
                   {settings.displayScale.toUpperCase()}
                 </span>
+                <span className="font-medium text-[#D4D2CA]">{dict.quickMenu.scale}</span>
               </button>
             </div>
           </section>
         </div>
 
-        {/* Footer close bar */}
         <div className="border-t border-white/[0.08] p-5">
-          <div className="mb-3 flex items-center justify-between text-xs text-[#9CA3AF]">
+          <div className="mb-3 flex items-center justify-between text-xs text-[#9B9CA6]">
             <span>{dict.quickMenu.hotkeyLabel}</span>
-            <kbd className="font-mono-tabular bg-white/[0.09] px-2 py-0.5 text-[11px] text-[#E5E7EB]">
-              {settings.quickMenuKey === 'Backquote'
-                ? '`'
-                : settings.quickMenuKey.toUpperCase()}
-            </kbd>
+            <ConsoleKbd>
+              {settings.quickMenuKey === 'Backquote' ? '`' : settings.quickMenuKey.toUpperCase()}
+            </ConsoleKbd>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-12 w-full bg-white/[0.07] text-xs font-semibold tracking-wide text-[#F4F4F6] transition-colors hover:bg-white/[0.14]"
-          >
+          <ConsoleButton variant="secondary" size="lg" onClick={onClose} className="w-full">
             {dict.quickMenu.close}
-          </button>
+          </ConsoleButton>
         </div>
       </div>
     </div>

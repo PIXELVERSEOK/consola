@@ -9,6 +9,7 @@ import {
   LINUX_DAEMON_ROUTES,
   normalizeLinuxServiceUrl,
   parseDaemonGameItem,
+  parseDaemonSourceDescriptor,
 } from '../src/services/linuxBridge.ts';
 import {
   SYSTEM_DATA_STORAGE_KEY,
@@ -47,6 +48,7 @@ const SAMPLE_LINUX_ROM_GAME = {
   title: 'PS2 Host Disc',
   platformId: 'ps2',
   recordType: 'REAL',
+  verificationStatus: 'REAL',
   installState: 'installed',
   availabilityState: 'available',
   sourceId: 'roms-emulator',
@@ -61,6 +63,7 @@ const SAMPLE_STEAM_GAME = {
   title: 'Steam Native Sample',
   platformId: 'pc',
   recordType: 'REAL',
+  verificationStatus: 'REAL',
   installState: 'installed',
   availabilityState: 'available',
   sourceId: 'steam',
@@ -75,6 +78,7 @@ const SAMPLE_HEROIC_GAME = {
   title: 'Heroic GOG Sample',
   platformId: 'pc',
   recordType: 'REAL',
+  verificationStatus: 'REAL',
   installState: 'not_installed',
   availabilityState: 'missing_files',
   sourceId: 'heroic',
@@ -87,6 +91,7 @@ const SAMPLE_LUTRIS_GAME = {
   title: 'Lutris Runner Sample',
   platformId: 'pc',
   recordType: 'REAL',
+  verificationStatus: 'REAL',
   installState: 'installed',
   availabilityState: 'available',
   sourceId: 'lutris',
@@ -99,6 +104,7 @@ const SAMPLE_NATIVE_GAME = {
   title: 'Linux Native Binary',
   platformId: 'pc',
   recordType: 'REAL',
+  verificationStatus: 'REAL',
   installState: 'installed',
   availabilityState: 'available',
   sourceId: 'linux-native',
@@ -112,12 +118,13 @@ const SAMPLE_DEMO_LEAK = {
   title: 'Daemon Marked Demo',
   platformId: 'ps2',
   recordType: 'DEMO',
+  verificationStatus: 'DEMO',
   installState: 'demo_only',
   availabilityState: 'demo_virtual',
   sourceId: 'roms-emulator',
 };
 
-const TOTAL_TESTS = 12;
+const TOTAL_TESTS = 14;
 
 async function runTests() {
   let passed = 0;
@@ -271,7 +278,16 @@ async function runTests() {
         return jsonResponse([SAMPLE_LINUX_ROM_GAME]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
-        return jsonResponse([{ id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 }]);
+        return jsonResponse([
+          {
+            id: 'roms-emulator',
+            status: 'available',
+            gameCount: 1,
+            installedCount: 1,
+            supportsInstallCheck: true,
+            supportsLaunch: true,
+          },
+        ]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.emulators)) {
         return jsonResponse([
@@ -308,7 +324,16 @@ async function runTests() {
         return jsonResponse([SAMPLE_LINUX_ROM_GAME]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
-        return jsonResponse([{ id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 }]);
+        return jsonResponse([
+          {
+            id: 'roms-emulator',
+            status: 'available',
+            gameCount: 1,
+            installedCount: 1,
+            supportsInstallCheck: true,
+            supportsLaunch: true,
+          },
+        ]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.emulators)) {
         return jsonResponse([
@@ -359,7 +384,16 @@ async function runTests() {
         return jsonResponse([SAMPLE_LINUX_ROM_GAME]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
-        return jsonResponse([{ id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 }]);
+        return jsonResponse([
+          {
+            id: 'roms-emulator',
+            status: 'available',
+            gameCount: 1,
+            installedCount: 1,
+            supportsInstallCheck: true,
+            supportsLaunch: true,
+          },
+        ]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.emulators)) {
         return jsonResponse([
@@ -461,11 +495,11 @@ async function runTests() {
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
         return jsonResponse([
-          { id: 'steam', status: 'available', gameCount: 1, installedCount: 1 },
-          { id: 'heroic', status: 'available', gameCount: 1, installedCount: 0 },
-          { id: 'lutris', status: 'available', gameCount: 1, installedCount: 1 },
-          { id: 'linux-native', status: 'available', gameCount: 1, installedCount: 1 },
-          { id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1 },
+          { id: 'steam', status: 'available', gameCount: 1, installedCount: 1, supportsInstallCheck: true, supportsLaunch: true },
+          { id: 'heroic', status: 'available', gameCount: 1, installedCount: 0, supportsInstallCheck: true, supportsLaunch: true },
+          { id: 'lutris', status: 'available', gameCount: 1, installedCount: 1, supportsInstallCheck: true, supportsLaunch: true },
+          { id: 'linux-native', status: 'available', gameCount: 1, installedCount: 1, supportsInstallCheck: true, supportsLaunch: true },
+          { id: 'roms-emulator', status: 'available', gameCount: 1, installedCount: 1, supportsInstallCheck: true, supportsLaunch: true },
         ]);
       }
       return jsonResponse({}, 404);
@@ -503,7 +537,9 @@ async function runTests() {
         return jsonResponse([SAMPLE_STEAM_GAME]);
       }
       if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
-        return jsonResponse([{ id: 'steam', status: 'available', gameCount: 1, installedCount: 1 }]);
+        return jsonResponse([
+          { id: 'steam', status: 'available', gameCount: 1, installedCount: 1, supportsInstallCheck: true, supportsLaunch: true },
+        ]);
       }
       if (url.includes('/availability')) {
         return jsonResponse({ available: true, resolvedPath: 'steam://rungameid/12345' });
@@ -626,6 +662,241 @@ async function runTests() {
     assert.equal(linuxLib.sources.find((s) => s.id === 'lutris')?.label, 'Lutris Custom');
     passed += 1;
     console.log(`PASS [12/${TOTAL_TESTS}] Custom GameSourceProvider plugs into both DEMO and LINUX adapters`);
+  }
+
+  // 13. Regression: Malformed HTTP 200 JSON, appliedToHardware=false, errorCode & missing_emulator preservation, rescan ok check
+  {
+    let launchErrorCode = 'OPENER_NOT_FOUND';
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith(LINUX_DAEMON_ROUTES.status)) {
+        return jsonResponse({ daemonVersion: '0.1.0', osBase: 'Bazzite 41' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.games)) {
+        return jsonResponse([SAMPLE_STEAM_GAME, SAMPLE_LINUX_ROM_GAME]);
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.gameSources)) {
+        return new Response('<html>not json</html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.performanceProfile)) {
+        return jsonResponse({ ok: true, appliedToHardware: false, persisted: true, note: 'Solo persistido.' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.rescanGames)) {
+        return jsonResponse({ ok: false });
+      }
+      if (url.includes('/availability')) {
+        if (url.includes(SAMPLE_LINUX_ROM_GAME.id)) {
+          return jsonResponse({
+            available: false,
+            installState: 'installed',
+            availabilityState: 'available',
+            launchState: 'missing_emulator',
+            reason: 'Falta pcsx2',
+          });
+        }
+        return jsonResponse({ available: true, resolvedPath: 'steam://rungameid/12345' });
+      }
+      if (url.endsWith(LINUX_DAEMON_ROUTES.launchGame)) {
+        return jsonResponse(
+          { ok: false, launched: false, errorCode: launchErrorCode, message: 'Error real del daemon' },
+          500
+        );
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const linux = new LinuxPlatformAdapter({
+      endpointUrl: DEFAULT_LINUX_SERVICE_URL,
+      fetchImpl: mockFetch,
+      storage: createMemoryStorage(),
+    });
+    await linux.connect();
+
+    // Malformed HTTP 200 JSON must not throw or pretend network failed
+    const badSources = await linux.getGameSources();
+    assert.ok(badSources.every((s) => s.status === 'error' && s.reason.includes('JSON malformada')));
+
+    // appliedToHardware: false must NOT report applied: true
+    const perf = await linux.setPerformanceProfile({
+      activeProfile: 'performance',
+      customTdpWatts: 30,
+      customFpsCap: 60,
+      customGovernor: 'performance',
+      customFanCurve: 'aggressive',
+    });
+    assert.equal(perf.applied, false);
+    assert.equal(perf.persistedLocally, true);
+    assert.equal(perf.message, 'Solo persistido.');
+
+    // rescanLibrary verifies ok === true
+    const rescan = await linux.rescanLibrary();
+    assert.equal(rescan.ok, false);
+
+    // missing_emulator keeps ROM availabilityState as 'available' while available === false
+    const romAvail = await linux.checkGameAvailability(SAMPLE_LINUX_ROM_GAME.id);
+    assert.equal(romAvail.available, false);
+    assert.equal(romAvail.installState, 'installed');
+    assert.equal(romAvail.availabilityState, 'available');
+
+    // Daemon error codes preserved accurately
+    for (const code of ['OPENER_NOT_FOUND', 'ALREADY_RUNNING', 'INVALID_PATH'] as const) {
+      launchErrorCode = code;
+      const launchRes = await linux.launchGame({ gameId: SAMPLE_STEAM_GAME.id });
+      assert.equal(launchRes.ok, false);
+      if (!launchRes.ok) assert.equal(launchRes.errorCode, code);
+    }
+
+    passed += 1;
+    console.log(`PASS [13/${TOTAL_TESTS}] LINUX adapter handles malformed JSON, appliedToHardware=false, missing_emulator, rescan ok & daemon errorCodes`);
+  }
+
+  // 14. Strict parser hardening: parseDaemonGameItem & parseDaemonSourceDescriptor
+  {
+    const validRealBase = {
+      id: 'steam-9001',
+      title: 'Verified Real Game',
+      platformId: 'pc',
+      recordType: 'REAL',
+      verificationStatus: 'REAL',
+      installState: 'installed',
+      availabilityState: 'available',
+      sourceId: 'steam',
+    };
+
+    // Valid REAL record
+    const okReal = parseDaemonGameItem(validRealBase);
+    assert.ok(okReal);
+    assert.equal(okReal.recordType, 'REAL');
+    assert.equal(okReal.verificationStatus, 'REAL');
+    assert.equal(okReal.sourceId, 'steam');
+    assert.equal(okReal.installState, 'installed');
+    assert.equal(okReal.availabilityState, 'available');
+
+    // Valid REAL with UNVERIFIED status preserved honestly
+    const okUnverified = parseDaemonGameItem({ ...validRealBase, verificationStatus: 'UNVERIFIED' });
+    assert.ok(okUnverified);
+    assert.equal(okUnverified.recordType, 'REAL');
+    assert.equal(okUnverified.verificationStatus, 'UNVERIFIED');
+    assert.equal(okUnverified.ratingLabel, 'UNVERIFIED');
+
+    // Valid DEMO record
+    const okDemo = parseDaemonGameItem({
+      id: 'demo-sample',
+      title: 'Demo Sample',
+      platformId: 'ps2',
+      recordType: 'DEMO',
+      verificationStatus: 'DEMO',
+      installState: 'demo_only',
+      availabilityState: 'demo_virtual',
+      sourceId: 'demo-catalog',
+    });
+    assert.ok(okDemo);
+    assert.equal(okDemo.recordType, 'DEMO');
+    assert.equal(okDemo.verificationStatus, 'DEMO');
+    assert.equal(okDemo.isDemoData, true);
+
+    // Missing or invalid recordType must be rejected (never defaulted to REAL)
+    assert.equal(parseDaemonGameItem({ ...validRealBase, recordType: undefined }), null);
+    assert.equal(parseDaemonGameItem({ ...validRealBase, recordType: 'FICTIONAL' }), null);
+
+    // Missing or unknown sourceId must be rejected (never defaulted to linux-native)
+    assert.equal(parseDaemonGameItem({ ...validRealBase, sourceId: undefined }), null);
+    assert.equal(parseDaemonGameItem({ ...validRealBase, sourceId: 'unknown-store' }), null);
+
+    // REAL record claiming demo-catalog source must be rejected
+    assert.equal(parseDaemonGameItem({ ...validRealBase, sourceId: 'demo-catalog' }), null);
+
+    // Missing, invalid, or inconsistent verificationStatus must be rejected
+    assert.equal(parseDaemonGameItem({ ...validRealBase, verificationStatus: undefined }), null);
+    assert.equal(parseDaemonGameItem({ ...validRealBase, verificationStatus: 'MAYBE' }), null);
+    assert.equal(parseDaemonGameItem({ ...validRealBase, recordType: 'DEMO', verificationStatus: 'REAL' }), null);
+    assert.equal(parseDaemonGameItem({ ...validRealBase, recordType: 'REAL', verificationStatus: 'DEMO' }), null);
+
+    // Missing availabilityState/installState becomes 'unknown' (never fabricated 'available')
+    const missingStates = parseDaemonGameItem({
+      id: 'native-no-states',
+      title: 'States Omitted',
+      platformId: 'pc',
+      recordType: 'REAL',
+      verificationStatus: 'UNVERIFIED',
+      sourceId: 'linux-native',
+    });
+    assert.ok(missingStates);
+    assert.equal(missingStates.installState, 'unknown');
+    assert.equal(missingStates.availabilityState, 'unknown');
+
+    // Invalid availabilityState / installState must be rejected
+    assert.equal(parseDaemonGameItem({ ...validRealBase, availabilityState: 'invented_state' }), null);
+    assert.equal(parseDaemonGameItem({ ...validRealBase, installState: 'maybe_installed' }), null);
+
+    // parseDaemonSourceDescriptor preserves explicit false booleans and rejects incomplete/invalid entries
+    const okSourceFalse = parseDaemonSourceDescriptor({
+      id: 'lutris',
+      status: 'available',
+      gameCount: 2,
+      installedCount: 1,
+      supportsInstallCheck: false,
+      supportsLaunch: false,
+      reason: 'Solo lectura',
+    });
+    assert.ok(okSourceFalse);
+    assert.equal(okSourceFalse.supportsInstallCheck, false);
+    assert.equal(okSourceFalse.supportsLaunch, false);
+    assert.equal(okSourceFalse.gameCount, 2);
+    assert.equal(okSourceFalse.installedCount, 1);
+
+    // Missing capability booleans must be rejected
+    assert.equal(
+      parseDaemonSourceDescriptor({ id: 'steam', status: 'available', gameCount: 1, installedCount: 1 }),
+      null
+    );
+    assert.equal(
+      parseDaemonSourceDescriptor({
+        id: 'steam',
+        status: 'available',
+        gameCount: 1,
+        installedCount: 1,
+        supportsInstallCheck: true,
+      }),
+      null
+    );
+    // Invalid status or negative/non-integer counts must be rejected
+    assert.equal(
+      parseDaemonSourceDescriptor({
+        id: 'steam',
+        status: 'bogus_status',
+        gameCount: 1,
+        installedCount: 1,
+        supportsInstallCheck: true,
+        supportsLaunch: true,
+      }),
+      null
+    );
+    assert.equal(
+      parseDaemonSourceDescriptor({
+        id: 'steam',
+        status: 'available',
+        gameCount: -1,
+        installedCount: 0,
+        supportsInstallCheck: true,
+        supportsLaunch: true,
+      }),
+      null
+    );
+    assert.equal(
+      parseDaemonSourceDescriptor({
+        id: 'steam',
+        status: 'available',
+        gameCount: 1.5,
+        installedCount: 0,
+        supportsInstallCheck: true,
+        supportsLaunch: true,
+      }),
+      null
+    );
+
+    passed += 1;
+    console.log(`PASS [14/${TOTAL_TESTS}] Strict parsers reject invalid/inconsistent games & sources and preserve unknown/false flags`);
   }
 
   console.log(`\nALL TESTS PASSED (${passed}/${TOTAL_TESTS})`);

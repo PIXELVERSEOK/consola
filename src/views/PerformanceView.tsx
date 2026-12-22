@@ -4,6 +4,12 @@ import { Language, PerformanceProfileId, PerformanceProfileState } from '../type
 import { HardwareDetectionResult, PerformanceProfileResult } from '../types/platform';
 import { PLANNED_LINUX_SERVICES } from '../services/linuxBridge';
 import { Dictionary } from '../data/i18n';
+import {
+  ConsoleButton,
+  ConsolePageHeader,
+  ConsoleSectionHeader,
+  EVO_SELECT_CLASS,
+} from '../components/ConsolePrimitives';
 
 interface PerformanceViewProps {
   performance: PerformanceProfileState;
@@ -25,6 +31,75 @@ interface TelemetrySample {
   gpuTempC: number | null;
   powerTdpWatts: number | null;
   fanRpm: number | null;
+}
+
+function RadialGauge({
+  value,
+  max,
+  unit,
+  color,
+  label,
+}: {
+  value: number | null;
+  max: number;
+  unit: string;
+  color: string;
+  label: string;
+}) {
+  const size = 128;
+  const strokeWidth = 10;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const ratio = value !== null ? Math.min(1, Math.max(0, value / max)) : 0;
+  const dashOffset = circumference * (1 - ratio);
+
+  return (
+    <div className="relative flex h-[128px] w-[128px] shrink-0 items-center justify-center">
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        className="-rotate-90"
+        aria-label={label}
+      >
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="rgba(255,255,255,0.08)"
+          strokeWidth={strokeWidth}
+          strokeDasharray={value === null ? '4 6' : undefined}
+        />
+        {value !== null && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            className="transition-[stroke-dashoffset] duration-300"
+          />
+        )}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span
+          className={`font-display text-3xl leading-none font-extrabold tabular-nums ${
+            value !== null ? 'text-[#F5F2EB]' : 'text-[#9B9CA6]'
+          }`}
+        >
+          {value !== null ? value.toFixed(unit === 'W' ? 1 : 0) : '—'}
+        </span>
+        <span className="font-mono-tabular mt-0.5 text-[10px] font-bold text-[#9B9CA6] uppercase">
+          {value !== null ? unit : 'N/A'}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 export function PerformanceView({
@@ -129,7 +204,8 @@ export function PerformanceView({
       secondaryUnit: '°C',
       secondarySource: 'k10temp / coretemp',
       historyKey: 'cpuUsagePct' as const,
-      accent: '#F5E100',
+      accent: '#FF4D2E',
+      glow: 'rgba(255, 77, 46, 0.16)',
     },
     {
       id: 'gpu',
@@ -144,7 +220,8 @@ export function PerformanceView({
       secondaryUnit: '°C',
       secondarySource: 'DRM / amdgpu_top',
       historyKey: 'gpuUsagePct' as const,
-      accent: '#0EA5FF',
+      accent: '#2DD4BF',
+      glow: 'rgba(45, 212, 191, 0.16)',
     },
     {
       id: 'thermal',
@@ -159,20 +236,50 @@ export function PerformanceView({
       secondaryUnit: 'RPM',
       secondarySource: 'RAPL / hwmon',
       historyKey: 'powerTdpWatts' as const,
-      accent: '#F5E100',
+      accent: '#FBBF24',
+      glow: 'rgba(251, 191, 36, 0.15)',
     },
   ];
 
-  const renderSparkline = (
-    values: (number | null)[],
-    max: number,
-    stroke: string
-  ) => {
+  const getServiceStatus = (svcId: string) => {
+    if (svcId === 'input' || svcId === 'saves') {
+      return {
+        label: language === 'es' ? 'Futuro' : 'Planned',
+        className: 'bg-white/[0.06] text-[#9B9CA6]',
+      };
+    }
+    if (svcId === 'hwmon') {
+      if (hardware.sensorsAvailable) {
+        return {
+          label: language === 'es' ? 'Activo' : 'Active',
+          className: 'bg-[#2DD4BF]/18 text-[#2DD4BF]',
+        };
+      }
+      if (hardware.source === 'linux-daemon') {
+        return {
+          label: language === 'es' ? 'Sin sensores' : 'No sensors',
+          className: 'bg-[#FBBF24]/18 text-[#FBBF24]',
+        };
+      }
+    }
+    if (hardware.source === 'linux-daemon') {
+      return {
+        label: language === 'es' ? 'Daemon activo' : 'Daemon active',
+        className: 'bg-[#2DD4BF]/18 text-[#2DD4BF]',
+      };
+    }
+    return {
+      label: language === 'es' ? 'Pendiente' : 'Pending',
+      className: 'bg-white/[0.06] text-[#9B9CA6]',
+    };
+  };
+
+  const renderSparkline = (values: (number | null)[], max: number, stroke: string) => {
     const hasRealData = values.some((v) => v !== null);
     if (!hasRealData) {
       return (
-        <div className="flex h-16 items-center justify-center border-y border-dashed border-white/[0.1] bg-[#070709]/65 px-3">
-          <span className="font-mono-tabular text-[11px] tracking-[0.06em] text-[#8C93A3]">
+        <div className="flex h-14 items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-black/30 px-3">
+          <span className="font-mono-tabular text-[10px] font-semibold tracking-[0.12em] text-[#9B9CA6]">
             {language === 'es' ? 'SIN TELEMETRÍA DEL DAEMON' : 'NO DAEMON TELEMETRY'}
           </span>
         </div>
@@ -180,185 +287,201 @@ export function PerformanceView({
     }
 
     const w = 280;
-    const h = 56;
+    const h = 52;
     const denom = Math.max(1, values.length - 1);
-    const points = values
-      .map((val, idx) => {
-        const x = (idx / denom) * w;
-        const clamped = val !== null ? Math.min(max, Math.max(0, val)) : 0;
-        const y = h - 4 - (clamped / max) * (h - 8);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
+    const segments: string[][] = [];
+    let currentSegment: string[] = [];
+
+    values.forEach((val, idx) => {
+      if (val === null) {
+        if (currentSegment.length > 0) {
+          segments.push(currentSegment);
+          currentSegment = [];
+        }
+        return;
+      }
+      const x = (idx / denom) * w;
+      const clamped = Math.min(max, Math.max(0, val));
+      const y = h - 5 - (clamped / max) * (h - 10);
+      currentSegment.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    });
+    if (currentSegment.length > 0) {
+      segments.push(currentSegment);
+    }
 
     return (
       <svg
         viewBox={`0 0 ${w} ${h}`}
-        className="h-16 w-full border-y border-white/[0.06] bg-[#070709]/60"
+        className="h-14 w-full rounded-2xl bg-black/35 ring-1 ring-inset ring-white/[0.06]"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
-        <polyline
-          fill="none"
-          stroke={stroke}
-          strokeWidth="2"
-          strokeLinejoin="miter"
-          points={points}
-        />
+        {segments.map((seg, segIdx) => {
+          if (seg.length === 1) {
+            const [cx, cy] = seg[0].split(',');
+            return <circle key={segIdx} cx={cx} cy={cy} r="3" fill={stroke} />;
+          }
+          return (
+            <polyline
+              key={segIdx}
+              fill="none"
+              stroke={stroke}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={seg.join(' ')}
+            />
+          );
+        })}
       </svg>
     );
   };
 
   return (
-    <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[2040px] space-y-10 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
-        {/* Header */}
-        <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-6 md:flex-row md:items-end">
-          <div>
-            <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
-              {dict.performance.title}
-            </h1>
-            <p className="mt-2 max-w-3xl text-sm text-[#9CA3AF]">
-              {dict.performance.subtitle} {dict.performance.honestyBanner}
-            </p>
-          </div>
-          <div className="flex items-center gap-3 self-start md:self-auto">
-            <span className="font-mono-tabular text-xs font-semibold text-[#0EA5FF]">
-              {hardware.sensorsAvailable ? 'DAEMON · LIVE' : 'BROWSER · READ-ONLY'}
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleRefresh()}
-              className="flex h-11 items-center gap-2 bg-white/[0.08] px-4 text-xs font-semibold text-[#F4F4F6] transition-colors hover:bg-[#F5E100] hover:text-[#070709] whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{dict.performance.refreshProbe}</span>
-            </button>
-          </div>
-        </header>
+    <div className="evo-view-enter">
+      <div className="mx-auto max-w-[1960px] space-y-10 px-4 pt-6 pb-12 sm:px-6 lg:px-10 2xl:px-14">
+        <ConsolePageHeader
+          kicker={language === 'es' ? 'DIAGNÓSTICO Y ENERGÍA' : 'SYSTEM DIAGNOSTICS'}
+          title={dict.performance.title}
+          subtitle={`${dict.performance.subtitle} ${dict.performance.honestyBanner}`}
+          actions={
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                className={`font-mono-tabular rounded-full px-4 py-1.5 text-[11px] font-bold tracking-[0.08em] ${
+                  hardware.sensorsAvailable
+                    ? 'bg-[#2DD4BF]/16 text-[#2DD4BF]'
+                    : 'bg-white/[0.07] text-[#F5F2EB]'
+                }`}
+              >
+                {hardware.sensorsAvailable ? 'DAEMON · LIVE' : 'BROWSER · READ-ONLY'}
+              </span>
+              <ConsoleButton
+                variant="secondary"
+                size="md"
+                onClick={() => void handleRefresh()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{dict.performance.refreshProbe}</span>
+              </ConsoleButton>
+            </div>
+          }
+        />
 
-        {/* TOP HARDWARE SNAPSHOT (Real Browser Properties Only) */}
+        {/* Top Hardware Snapshot Tiles */}
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="border-t-2 border-[#F5E100]/60 bg-[#0C0E13] p-5">
-            <p className="text-xs font-medium text-[#9CA3AF]">{dict.performance.cpuCores}</p>
-            <p className="font-display mt-1 text-5xl font-extrabold text-[#F4F4F6] tabular-nums">
+          <div className="evo-panel rounded-3xl p-6">
+            <p className="text-xs font-medium text-[#9B9CA6]">{dict.performance.cpuCores}</p>
+            <p className="font-display mt-1.5 text-5xl leading-none font-extrabold text-[#F5F2EB] tabular-nums">
               {probe.cpuLogicalCores !== null ? probe.cpuLogicalCores : '—'}
             </p>
-            <p className="font-mono-tabular mt-1 text-[11px] text-[#8C93A3]">
+            <p className="font-mono-tabular mt-2 text-[11px] text-[#9B9CA6]">
               navigator.hardwareConcurrency
             </p>
           </div>
-          <div className="border-t-2 border-[#0EA5FF]/60 bg-[#0C0E13] p-5">
-            <p className="text-xs font-medium text-[#9CA3AF]">{dict.performance.ramApprox}</p>
-            <p className="font-display mt-1 text-5xl font-extrabold text-[#F4F4F6] tabular-nums">
+
+          <div className="evo-panel rounded-3xl p-6">
+            <p className="text-xs font-medium text-[#9B9CA6]">{dict.performance.ramApprox}</p>
+            <p className="font-display mt-1.5 text-5xl leading-none font-extrabold text-[#2DD4BF] tabular-nums">
               {probe.approxRamGb !== null ? `~${probe.approxRamGb}` : '—'}
               {probe.approxRamGb !== null && (
-                <span className="ml-1 text-xl font-semibold text-[#9CA3AF]">GB</span>
+                <span className="ml-1 text-xl font-bold text-[#9B9CA6]">GB</span>
               )}
             </p>
-            <p className="mt-1 text-[11px] text-[#8C93A3]">
+            <p className="mt-2 text-[11px] text-[#9B9CA6]">
               {probe.approxRamGb !== null
                 ? 'navigator.deviceMemory'
                 : dict.performance.notAvailableWeb}
             </p>
           </div>
-          <div className="border-t-2 border-white/[0.16] bg-[#0C0E13] p-5">
-            <p className="text-xs font-medium text-[#9CA3AF]">{dict.performance.displayInfo}</p>
-            <p className="font-display mt-2 text-4xl font-extrabold text-[#F4F4F6] tabular-nums">
+
+          <div className="evo-panel rounded-3xl p-6">
+            <p className="text-xs font-medium text-[#9B9CA6]">{dict.performance.displayInfo}</p>
+            <p className="font-display mt-2 text-4xl leading-none font-extrabold text-[#F5F2EB] tabular-nums">
               {probe.screenResolution}
             </p>
-            <p className="font-mono-tabular mt-1 text-[11px] text-[#8C93A3]">
+            <p className="font-mono-tabular mt-2 text-[11px] text-[#9B9CA6]">
               DPR {probe.devicePixelRatio}x
             </p>
           </div>
-          <div className="border-t-2 border-[#0EA5FF]/60 bg-[#0C0E13] p-5">
-            <p className="text-xs font-medium text-[#9CA3AF]">{dict.performance.gpuWebgl}</p>
-            <p className="mt-2 line-clamp-2 text-sm leading-snug font-semibold text-[#F4F4F6]">
+
+          <div className="evo-panel rounded-3xl p-6">
+            <p className="text-xs font-medium text-[#9B9CA6]">{dict.performance.gpuWebgl}</p>
+            <p className="mt-2 line-clamp-2 text-sm leading-snug font-bold text-[#F5F2EB]">
               {probe.gpuRenderer || dict.performance.notAvailableWeb}
             </p>
-            <p className="mt-1 truncate text-[11px] text-[#8C93A3]">
+            <p className="mt-1.5 truncate text-[11px] text-[#9B9CA6]">
               {probe.gpuVendor || 'WEBGL_debug_renderer_info'}
             </p>
           </div>
         </section>
 
-        {/* DIAGNOSTIC TELEMETRY CONSOLE (CPU / GPU / POWER & THERMAL + SPARKLINES) */}
+        {/* Cockpit Radial Gauges + Sparklines */}
         <section className="grid gap-5 lg:grid-cols-3">
           {diagnosticCards.map((card) => {
             const Icon = card.icon;
-            const pct =
-              card.primaryVal !== null
-                ? Math.min(100, Math.max(0, (card.primaryVal / card.primaryMax) * 100))
-                : 0;
             const series = history.map((s) => s[card.historyKey]);
             return (
               <div
                 key={card.id}
-                className="flex flex-col justify-between gap-5 bg-[#0C0E13] p-6"
+                className="evo-panel flex flex-col justify-between gap-5 rounded-[28px] p-6"
+                style={{
+                  backgroundImage: `radial-gradient(circle at 92% 8%, ${card.glow} 0%, transparent 56%), linear-gradient(165deg, #16171F 0%, #0E0F14 100%)`,
+                }}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <Icon className="h-4.5 w-4.5" style={{ color: card.accent }} aria-hidden="true" />
-                    <h2 className="font-display text-2xl font-bold tracking-wide text-[#F4F4F6]">
+                    <span
+                      className="flex h-9 w-9 items-center justify-center rounded-2xl"
+                      style={{ backgroundColor: `${card.accent}22`, color: card.accent }}
+                    >
+                      <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                    </span>
+                    <h2 className="font-display text-3xl leading-none font-extrabold tracking-wide text-[#F5F2EB]">
                       {card.title}
                     </h2>
                   </div>
-                  <span className="font-mono-tabular text-[11px] text-[#8C93A3]">
+                  <span className="font-mono-tabular text-[11px] text-[#9B9CA6]">
                     {card.secondarySource}
                   </span>
                 </div>
 
-                {/* Primary Resource Gauge */}
-                <div className="space-y-2">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-xs text-[#9CA3AF]">{card.primaryLabel}</span>
-                    <span
-                      className={`font-display text-4xl font-extrabold tabular-nums ${
-                        card.primaryVal !== null ? 'text-[#F4F4F6]' : 'text-[#8C93A3]'
-                      }`}
-                    >
-                      {card.primaryVal !== null
-                        ? `${card.primaryVal.toFixed(card.primaryUnit === 'W' ? 1 : 0)}${card.primaryUnit}`
-                        : '—'}
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden bg-white/[0.07]">
-                    {card.primaryVal !== null && (
-                      <div
-                        className="h-full transition-all duration-300"
-                        style={{ width: `${pct}%`, backgroundColor: card.accent }}
-                      />
-                    )}
+                {/* Radial Gauge + Primary Meta */}
+                <div className="flex items-center gap-5">
+                  <RadialGauge
+                    value={card.primaryVal}
+                    max={card.primaryMax}
+                    unit={card.primaryUnit}
+                    color={card.accent}
+                    label={card.primaryLabel}
+                  />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p className="text-xs font-medium text-[#9B9CA6]">{card.primaryLabel}</p>
+                    <p className="text-xs leading-relaxed text-[#D6D3CB]">
+                      <span className="flex items-center gap-1.5 text-[#9B9CA6]">
+                        {card.id === 'thermal' && <Fan className="h-3.5 w-3.5" aria-hidden="true" />}
+                        {card.secondaryLabel}
+                      </span>
+                      <span className="font-mono-tabular mt-0.5 block text-sm font-bold text-[#F5F2EB]">
+                        {card.secondaryVal !== null
+                          ? `${card.secondaryVal.toFixed(card.secondaryUnit === 'RPM' ? 0 : 1)} ${card.secondaryUnit}`
+                          : dict.performance.notAvailableWeb}
+                      </span>
+                    </p>
                   </div>
                 </div>
 
-                {/* Real Session Sparkline */}
+                {/* Session Sparkline */}
                 {renderSparkline(series, card.primaryMax, card.accent)}
-
-                {/* Secondary Readout */}
-                <div className="flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs">
-                  <span className="flex items-center gap-1.5 text-[#8C93A3]">
-                    {card.id === 'thermal' && <Fan className="h-3.5 w-3.5" aria-hidden="true" />}
-                    {card.secondaryLabel}
-                  </span>
-                  <span className="font-mono-tabular font-semibold text-[#D1D5DB]">
-                    {card.secondaryVal !== null
-                      ? `${card.secondaryVal.toFixed(card.secondaryUnit === 'RPM' ? 0 : 1)} ${card.secondaryUnit}`
-                      : dict.performance.notAvailableWeb}
-                  </span>
-                </div>
               </div>
             );
           })}
         </section>
 
-        {/* POWER PROFILES */}
+        {/* Power Profiles */}
         <section className="space-y-5">
-          <h2 className="font-display border-b border-white/[0.07] pb-2.5 text-3xl font-bold tracking-wide text-[#F4F4F6]">
-            {dict.performance.profilesSection}
-          </h2>
+          <ConsoleSectionHeader title={dict.performance.profilesSection} accentColor="#FF4D2E" />
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {profiles.map((prof) => {
               const isActive = performance.activeProfile === prof.id;
               return (
@@ -366,44 +489,44 @@ export function PerformanceView({
                   key={prof.id}
                   type="button"
                   onClick={() => onUpdatePerformance({ ...performance, activeProfile: prof.id })}
-                  className={`evo-tile flex flex-col justify-between p-6 text-left ${
+                  className={`evo-tile flex flex-col justify-between rounded-3xl border p-6 text-left transition-all ${
                     isActive
-                      ? 'bg-[#141824] ring-2 ring-inset ring-[#F5E100]'
-                      : 'bg-[#0C0E13] ring-1 ring-inset ring-white/[0.06] hover:bg-[#121620]'
+                      ? 'border-[#FF4D2E] bg-[#1C1618] ring-2 ring-[#FF4D2E]/35 shadow-[0_18px_40px_rgba(255,77,46,0.16)]'
+                      : 'border-white/[0.08] bg-[#13141B] hover:border-white/[0.2]'
                   }`}
                 >
                   <div>
                     <div className="flex items-baseline justify-between gap-2">
                       <span
-                        className={`font-display text-3xl font-bold ${
-                          isActive ? 'text-[#F5E100]' : 'text-[#F4F4F6]'
+                        className={`font-display text-3xl leading-none font-extrabold ${
+                          isActive ? 'text-[#FF4D2E]' : 'text-[#F5F2EB]'
                         }`}
                       >
                         {prof.name}
                       </span>
-                      <span className="font-mono-tabular text-xs font-medium text-[#0EA5FF]">
+                      <span className="font-mono-tabular rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-bold text-[#2DD4BF]">
                         {prof.tdpHint}
                       </span>
                     </div>
-                    <div className="mt-3 flex gap-1.5" aria-hidden="true">
+                    <div className="mt-4 flex gap-1.5" aria-hidden="true">
                       {[1, 2, 3, 4].map((step) => (
                         <span
                           key={step}
-                          className={`h-1 flex-1 ${
+                          className={`h-1.5 flex-1 rounded-full ${
                             step <= prof.tier
                               ? isActive
-                                ? 'bg-[#F5E100]'
-                                : 'bg-[#0EA5FF]/70'
-                              : 'bg-white/[0.08]'
+                                ? 'bg-[#FF4D2E]'
+                                : 'bg-[#2DD4BF]/70'
+                              : 'bg-white/[0.09]'
                           }`}
                         />
                       ))}
                     </div>
-                    <p className="mt-4 text-xs leading-relaxed text-[#9CA3AF]">{prof.desc}</p>
+                    <p className="mt-4 text-xs leading-relaxed text-[#9B9CA6]">{prof.desc}</p>
                   </div>
                   <p
-                    className={`mt-5 text-xs font-semibold ${
-                      isActive ? 'text-[#F5E100]' : 'text-[#8C93A3]'
+                    className={`font-mono-tabular mt-5 text-[11px] font-bold tracking-[0.08em] uppercase ${
+                      isActive ? 'text-[#FF4D2E]' : 'text-[#9B9CA6]'
                     }`}
                   >
                     {isActive
@@ -420,18 +543,18 @@ export function PerformanceView({
           </div>
 
           {profileFeedback && (
-            <p className="bg-[#0C0E13] px-5 py-3.5 text-xs text-[#C9CED8] ring-1 ring-inset ring-white/[0.07]">
+            <p className="evo-panel rounded-2xl px-5 py-3.5 text-xs text-[#D6D3CB]">
               {profileFeedback.message}
               {profileFeedback.error ? ` (${profileFeedback.error})` : ''}
             </p>
           )}
 
           {performance.activeProfile === 'custom' && (
-            <div className="grid gap-6 bg-[#0C0E13] p-6 ring-1 ring-inset ring-white/[0.07] sm:grid-cols-2 lg:grid-cols-4 sm:p-8">
+            <div className="evo-panel grid gap-6 rounded-3xl p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-4">
               <label className="space-y-3 text-xs">
-                <span className="flex justify-between text-[#9CA3AF]">
+                <span className="flex justify-between text-[#9B9CA6]">
                   <span>{dict.performance.targetTdp}</span>
-                  <span className="font-mono-tabular font-semibold text-[#F5E100]">
+                  <span className="font-mono-tabular font-bold text-[#FF4D2E]">
                     {performance.customTdpWatts} W
                   </span>
                 </span>
@@ -451,7 +574,7 @@ export function PerformanceView({
               </label>
 
               <label className="space-y-2 text-xs">
-                <span className="block text-[#9CA3AF]">{dict.performance.fpsCap}</span>
+                <span className="block pl-1 text-[#9B9CA6]">{dict.performance.fpsCap}</span>
                 <select
                   value={performance.customFpsCap}
                   onChange={(e) =>
@@ -460,7 +583,7 @@ export function PerformanceView({
                       customFpsCap: Number(e.target.value),
                     })
                   }
-                  className="font-mono-tabular h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                  className={`${EVO_SELECT_CLASS} font-mono-tabular w-full`}
                 >
                   <option value={30}>30 FPS</option>
                   <option value={40}>40 FPS</option>
@@ -471,7 +594,7 @@ export function PerformanceView({
               </label>
 
               <label className="space-y-2 text-xs">
-                <span className="block text-[#9CA3AF]">{dict.performance.cpuGovernor}</span>
+                <span className="block pl-1 text-[#9B9CA6]">{dict.performance.cpuGovernor}</span>
                 <select
                   value={performance.customGovernor}
                   onChange={(e) =>
@@ -480,7 +603,7 @@ export function PerformanceView({
                       customGovernor: e.target.value as 'powersave' | 'schedutil' | 'performance',
                     })
                   }
-                  className="h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                  className={`${EVO_SELECT_CLASS} w-full`}
                 >
                   <option value="powersave">powersave</option>
                   <option value="schedutil">schedutil</option>
@@ -489,7 +612,7 @@ export function PerformanceView({
               </label>
 
               <label className="space-y-2 text-xs">
-                <span className="block text-[#9CA3AF]">{dict.performance.fanCurve}</span>
+                <span className="block pl-1 text-[#9B9CA6]">{dict.performance.fanCurve}</span>
                 <select
                   value={performance.customFanCurve}
                   onChange={(e) =>
@@ -498,7 +621,7 @@ export function PerformanceView({
                       customFanCurve: e.target.value as 'quiet' | 'standard' | 'aggressive',
                     })
                   }
-                  className="h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                  className={`${EVO_SELECT_CLASS} w-full`}
                 >
                   <option value="quiet">Quiet</option>
                   <option value="standard">Standard</option>
@@ -509,47 +632,48 @@ export function PerformanceView({
           )}
         </section>
 
-        {/* REAL SESSION MEASUREMENT HISTORY + IPC ARCHITECTURE */}
+        {/* Session Measurement History + IPC Architecture */}
         <section className="grid gap-8 xl:grid-cols-2">
           <div className="space-y-3">
-            <div className="flex items-center gap-2 border-b border-white/[0.07] pb-2.5">
-              <Activity className="h-4.5 w-4.5 text-[#0EA5FF]" aria-hidden="true" />
-              <h2 className="font-display text-3xl font-bold tracking-wide text-[#F4F4F6]">
-                {language === 'es' ? 'Historial de mediciones' : 'Measurement history'}
-              </h2>
-            </div>
-            <div className="overflow-x-auto bg-[#0C0E13]">
+            <ConsoleSectionHeader
+              title={language === 'es' ? 'Historial de mediciones' : 'Measurement history'}
+              accentColor="#2DD4BF"
+              action={<Activity className="h-4 w-4 text-[#2DD4BF]" aria-hidden="true" />}
+            />
+            <div className="evo-panel overflow-x-auto rounded-3xl">
               <table className="w-full min-w-[440px] text-left text-xs">
-                <thead className="border-b border-white/[0.07] text-[#9CA3AF]">
+                <thead className="border-b border-white/[0.08] text-[#9B9CA6]">
                   <tr>
-                    <th className="px-4 py-3 font-medium">
+                    <th className="px-5 py-3.5 font-semibold">
                       {language === 'es' ? 'Hora' : 'Time'}
                     </th>
-                    <th className="px-3 py-3 font-medium">
+                    <th className="px-3 py-3.5 font-semibold">
                       {language === 'es' ? 'Origen' : 'Source'}
                     </th>
-                    <th className="px-3 py-3 text-right font-medium">CPU</th>
-                    <th className="px-3 py-3 text-right font-medium">GPU</th>
-                    <th className="px-4 py-3 text-right font-medium">TDP</th>
+                    <th className="px-3 py-3.5 text-right font-semibold">CPU</th>
+                    <th className="px-3 py-3.5 text-right font-semibold">GPU</th>
+                    <th className="px-5 py-3.5 text-right font-semibold">TDP</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.05] font-mono-tabular">
+                <tbody className="font-mono-tabular divide-y divide-white/[0.05]">
                   {[...history].reverse().map((sample) => (
                     <tr key={sample.id}>
-                      <td className="px-4 py-3 text-[#E5E7EB]">
+                      <td className="px-5 py-3 text-[#F5F2EB]">
                         {new Date(sample.atIso).toLocaleTimeString()}
                       </td>
-                      <td className="px-3 py-3 text-[#9CA3AF]">
+                      <td className="px-3 py-3 text-[#9B9CA6]">
                         {sample.source === 'linux-daemon' ? 'linux' : 'browser'}
                       </td>
-                      <td className="px-3 py-3 text-right text-[#F5E100]">
+                      <td className="px-3 py-3 text-right font-semibold text-[#FF4D2E]">
                         {sample.cpuUsagePct !== null ? `${sample.cpuUsagePct.toFixed(0)}%` : '—'}
                       </td>
-                      <td className="px-3 py-3 text-right text-[#0EA5FF]">
+                      <td className="px-3 py-3 text-right font-semibold text-[#2DD4BF]">
                         {sample.gpuUsagePct !== null ? `${sample.gpuUsagePct.toFixed(0)}%` : '—'}
                       </td>
-                      <td className="px-4 py-3 text-right text-[#D1D5DB]">
-                        {sample.powerTdpWatts !== null ? `${sample.powerTdpWatts.toFixed(1)}W` : '—'}
+                      <td className="px-5 py-3 text-right text-[#D6D3CB]">
+                        {sample.powerTdpWatts !== null
+                          ? `${sample.powerTdpWatts.toFixed(1)}W`
+                          : '—'}
                       </td>
                     </tr>
                   ))}
@@ -559,32 +683,35 @@ export function PerformanceView({
           </div>
 
           <div className="space-y-3">
-            <h2 className="font-display border-b border-white/[0.07] pb-2.5 text-3xl font-bold tracking-wide text-[#F4F4F6]">
-              {dict.performance.architectureTitle}
-            </h2>
-            <div className="overflow-x-auto bg-[#0C0E13]">
+            <ConsoleSectionHeader title={dict.performance.architectureTitle} />
+            <div className="evo-panel overflow-x-auto rounded-3xl">
               <table className="w-full min-w-[460px] text-left text-xs">
-                <thead className="border-b border-white/[0.07] text-[#9CA3AF]">
+                <thead className="border-b border-white/[0.08] text-[#9B9CA6]">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Endpoint</th>
-                    <th className="px-3 py-3 font-medium">Linux</th>
-                    <th className="px-4 py-3 text-right font-medium">
+                    <th className="px-5 py-3.5 font-semibold">Endpoint</th>
+                    <th className="px-3 py-3.5 font-semibold">Linux</th>
+                    <th className="px-5 py-3.5 text-right font-semibold">
                       {language === 'es' ? 'Estado' : 'Status'}
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">
-                  {PLANNED_LINUX_SERVICES.map((svc) => (
-                    <tr key={svc.id}>
-                      <td className="font-mono-tabular px-4 py-3 text-[#E5E7EB]">
-                        {svc.endpoint}
-                      </td>
-                      <td className="px-3 py-3 text-[#0EA5FF]">{svc.linuxComponent}</td>
-                      <td className="font-mono-tabular px-4 py-3 text-right text-[#8C93A3]">
-                        {language === 'es' ? 'Pendiente' : 'Pending'}
-                      </td>
-                    </tr>
-                  ))}
+                  {PLANNED_LINUX_SERVICES.map((svc) => {
+                    const st = getServiceStatus(svc.id);
+                    return (
+                      <tr key={svc.id}>
+                        <td className="font-mono-tabular px-5 py-3 text-[#F5F2EB]">
+                          {svc.endpoint}
+                        </td>
+                        <td className="px-3 py-3 text-[#2DD4BF]">{svc.linuxComponent}</td>
+                        <td className="px-5 py-3 text-right">
+                          <span className={`font-mono-tabular inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${st.className}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

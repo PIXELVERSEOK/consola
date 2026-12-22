@@ -1,10 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Heart, LayoutGrid, RefreshCw, Rows3, Search, X } from 'lucide-react';
+import { Heart, LayoutGrid, Library, RefreshCw, Rows3, Search, X } from 'lucide-react';
 import { GameItem, GameVerificationStatus, Language } from '../types/evo';
 import { CONSOLES, CONSOLES_BY_ID } from '../data/consoles';
 import { Dictionary } from '../data/i18n';
 import { getGameVerificationStatus } from '../services/mediaResolver';
 import { GameCover } from '../components/GameCover';
+import {
+  ConsoleButton,
+  ConsoleEmptyState,
+  ConsolePageHeader,
+  EVO_INPUT_CLASS,
+  EVO_SELECT_CLASS,
+} from '../components/ConsolePrimitives';
 
 interface LibraryViewProps {
   games: GameItem[];
@@ -72,7 +79,7 @@ export function LibraryView({
   const filteredGames = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = games.filter((game) => {
-      if (hideUninstalledDemo && !game.installedDemo) return false;
+      if (hideUninstalledDemo && game.recordType === 'DEMO' && !game.installedDemo) return false;
       if (tab === 'favorites' && !favoriteIds.includes(game.id)) return false;
       if (tab === 'recent' && !recentIds.includes(game.id)) return false;
       if (initialPlatformFilter !== 'all' && game.platformId !== initialPlatformFilter) return false;
@@ -107,7 +114,18 @@ export function LibraryView({
       });
     }
     return sorted;
-  }, [games, favoriteIds, recentIds, playTimes, tab, initialPlatformFilter, verificationFilter, searchQuery, sortMode, hideUninstalledDemo]);
+  }, [
+    games,
+    favoriteIds,
+    recentIds,
+    playTimes,
+    tab,
+    initialPlatformFilter,
+    verificationFilter,
+    searchQuery,
+    sortMode,
+    hideUninstalledDemo,
+  ]);
 
   const resetFilters = () => {
     setTab('all');
@@ -118,61 +136,58 @@ export function LibraryView({
   };
 
   return (
-    <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[2040px] space-y-8 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
-        {/* Clean open header with honest classification summary */}
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
-              {dict.library.title}
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm text-[#9CA3AF]">
-              {dict.library.subtitle}
-              {showDemoMarkers ? ` · ${dict.library.demoBanner}` : ''}
-            </p>
-            <p className="font-mono-tabular mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#9CA3AF]">
-              <span>
-                {dict.verification.REAL}:{' '}
-                <strong className="text-[#0EA5FF]">{classificationCounts.REAL}</strong>
-              </span>
-              <span aria-hidden="true" className="text-white/20">·</span>
-              <span>
-                {dict.verification.DEMO}:{' '}
-                <strong className="text-[#F5E100]">{classificationCounts.DEMO}</strong>
-              </span>
-              <span aria-hidden="true" className="text-white/20">·</span>
-              <span>
-                {dict.verification.UNVERIFIED}:{' '}
-                <strong className="text-[#E5E7EB]">{classificationCounts.UNVERIFIED}</strong>
-              </span>
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-            {isLinuxConnected && onRescanLibrary && (
-              <button
-                type="button"
-                onClick={onRescanLibrary}
-                disabled={libraryLoading}
-                className="flex h-9 items-center gap-2 bg-white/[0.06] px-3.5 text-xs font-semibold text-[#F4F4F6] ring-1 ring-inset ring-white/[0.1] transition-colors hover:bg-white/[0.12] disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 text-[#0EA5FF] ${libraryLoading ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{language === 'es' ? 'Actualizar' : 'Rescan'}</span>
-              </button>
-            )}
-            <span className="font-display text-3xl font-bold text-[#F5E100] tabular-nums">
-              {filteredGames.length}
-              <span className="text-xl text-[#8C93A3]"> / {games.length}</span>
-            </span>
-          </div>
-        </div>
+    <div className="evo-view-enter">
+      <div className="mx-auto max-w-[1960px] space-y-8 px-4 pt-6 pb-12 sm:px-6 lg:px-10 2xl:px-14">
+        <ConsolePageHeader
+          kicker={language === 'es' ? 'CATÁLOGO UNIFICADO' : 'UNIFIED CATALOG'}
+          title={dict.library.title}
+          subtitle={`${dict.library.subtitle}${showDemoMarkers ? ` · ${dict.library.demoBanner}` : ''}`}
+          actions={
+            <div className="flex flex-wrap items-center gap-3">
+              {isLinuxConnected && onRescanLibrary && (
+                <ConsoleButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={onRescanLibrary}
+                  disabled={libraryLoading}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 text-[#2DD4BF] ${libraryLoading ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{language === 'es' ? 'Actualizar' : 'Rescan'}</span>
+                </ConsoleButton>
+              )}
+              <div className="evo-panel flex items-center gap-4 rounded-2xl px-4 py-2.5">
+                <p className="font-display text-3xl leading-none font-extrabold text-[#F5F2EB] tabular-nums">
+                  {filteredGames.length}
+                  <span className="text-lg text-[#9B9CA6]"> / {games.length}</span>
+                </p>
+                <div className="font-mono-tabular flex flex-wrap items-center gap-2 border-l border-white/[0.08] pl-3.5 text-[11px] text-[#9B9CA6]">
+                  <span>
+                    {dict.verification.REAL}{' '}
+                    <strong className="text-[#2DD4BF]">{classificationCounts.REAL}</strong>
+                  </span>
+                  <span className="text-white/20">·</span>
+                  <span>
+                    {dict.verification.DEMO}{' '}
+                    <strong className="text-[#FBBF24]">{classificationCounts.DEMO}</strong>
+                  </span>
+                  <span className="text-white/20">·</span>
+                  <span>
+                    {dict.verification.UNVERIFIED}{' '}
+                    <strong className="text-[#F5F2EB]">{classificationCounts.UNVERIFIED}</strong>
+                  </span>
+                </div>
+              </div>
+            </div>
+          }
+        />
 
-        {/* Sleek console filter bar */}
-        <div className="space-y-4 border-y border-white/[0.07] py-4">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-center gap-6">
+        {/* Floating Pill Command Toolbar */}
+        <div className="evo-panel space-y-4 rounded-3xl p-4 sm:p-5">
+          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="inline-flex w-fit items-center gap-1 rounded-full bg-white/[0.05] p-1">
               {([
                 ['all', dict.library.tabAll],
                 ['favorites', dict.library.tabFavorites],
@@ -184,26 +199,22 @@ export function LibraryView({
                     key={id}
                     type="button"
                     onClick={() => setTab(id)}
-                    className={`relative pb-1.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      active ? 'text-[#F5E100]' : 'text-[#8C93A3] hover:text-[#F4F4F6]'
+                    className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-[#FF4D2E] text-[#F5F2EB] shadow-[0_6px_18px_rgba(255,77,46,0.3)]'
+                        : 'text-[#9B9CA6] hover:text-[#F5F2EB]'
                     }`}
                   >
                     {label}
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 bottom-0 h-[2px] bg-[#F5E100]"
-                      />
-                    )}
                   </button>
                 );
               })}
             </div>
 
-            <div className="flex flex-1 flex-wrap items-center gap-3 lg:justify-end">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5 lg:justify-end">
               <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
                 <Search
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#8C93A3]"
+                  className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#9B9CA6]"
                   aria-hidden="true"
                 />
                 <input
@@ -211,14 +222,14 @@ export function LibraryView({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={dict.library.searchPlaceholder}
-                  className="h-10 w-full bg-[#0C0E13] pr-8 pl-9 text-sm text-[#F4F4F6] placeholder-[#8C93A3] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+                  className={`${EVO_INPUT_CLASS} w-full pr-10 pl-11`}
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear search"
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#8C93A3] hover:text-[#F4F4F6]"
+                    className="absolute top-1/2 right-3.5 -translate-y-1/2 text-[#9B9CA6] hover:text-[#F5F2EB]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -229,7 +240,7 @@ export function LibraryView({
                 value={verificationFilter}
                 onChange={(e) => setVerificationFilter(e.target.value as VerificationFilter)}
                 aria-label={dict.verification.filterAll}
-                className="h-10 bg-[#0C0E13] px-3.5 text-xs font-medium text-[#F4F4F6] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+                className={`${EVO_SELECT_CLASS} text-xs font-semibold`}
               >
                 <option value="all">{dict.verification.filterAll}</option>
                 <option value="REAL">{dict.verification.REAL}</option>
@@ -241,7 +252,7 @@ export function LibraryView({
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
                 aria-label="Sort"
-                className="h-10 bg-[#0C0E13] px-3.5 text-xs font-medium text-[#F4F4F6] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+                className={`${EVO_SELECT_CLASS} text-xs font-semibold`}
               >
                 <option value="recent">{dict.library.sortRecent}</option>
                 <option value="alpha">{dict.library.sortAlpha}</option>
@@ -249,16 +260,16 @@ export function LibraryView({
                 <option value="time">{dict.library.sortTime}</option>
               </select>
 
-              <div className="flex items-center bg-[#0C0E13] p-0.5 ring-1 ring-inset ring-white/[0.08]">
+              <div className="flex items-center gap-1 rounded-full bg-white/[0.05] p-1">
                 <button
                   type="button"
                   onClick={() => setDensity('poster')}
                   aria-label="Poster grid view"
                   aria-pressed={density === 'poster'}
-                  className={`flex h-9 w-9 items-center justify-center transition-colors ${
+                  className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
                     density === 'poster'
-                      ? 'bg-white/[0.12] text-[#F5E100]'
-                      : 'text-[#8C93A3] hover:text-[#F4F4F6]'
+                      ? 'bg-[#F5F2EB] text-[#09090B]'
+                      : 'text-[#9B9CA6] hover:text-[#F5F2EB]'
                   }`}
                 >
                   <LayoutGrid className="h-4 w-4" aria-hidden="true" />
@@ -268,10 +279,10 @@ export function LibraryView({
                   onClick={() => setDensity('list')}
                   aria-label="List view"
                   aria-pressed={density === 'list'}
-                  className={`flex h-9 w-9 items-center justify-center transition-colors ${
+                  className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
                     density === 'list'
-                      ? 'bg-white/[0.12] text-[#F5E100]'
-                      : 'text-[#8C93A3] hover:text-[#F4F4F6]'
+                      ? 'bg-[#F5F2EB] text-[#09090B]'
+                      : 'text-[#9B9CA6] hover:text-[#F5F2EB]'
                   }`}
                 >
                   <Rows3 className="h-4 w-4" aria-hidden="true" />
@@ -280,15 +291,15 @@ export function LibraryView({
             </div>
           </div>
 
-          {/* Horizontal platform quick-filter rail */}
+          {/* Horizontal platform quick-filter pills */}
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pt-1">
             <button
               type="button"
               onClick={() => onPlatformFilterChange('all')}
-              className={`shrink-0 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
                 initialPlatformFilter === 'all'
-                  ? 'bg-[#F5E100] text-[#070709]'
-                  : 'bg-white/[0.04] text-[#9CA3AF] hover:bg-white/[0.09] hover:text-[#F4F4F6]'
+                  ? 'bg-[#F5F2EB] text-[#09090B]'
+                  : 'bg-white/[0.05] text-[#9B9CA6] hover:bg-white/[0.1] hover:text-[#F5F2EB]'
               }`}
             >
               {dict.library.allPlatforms}
@@ -300,10 +311,10 @@ export function LibraryView({
                   key={p.id}
                   type="button"
                   onClick={() => onPlatformFilterChange(p.id)}
-                  className={`shrink-0 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
                     active
-                      ? 'bg-[#0EA5FF] text-[#070709]'
-                      : 'bg-white/[0.04] text-[#9CA3AF] hover:bg-white/[0.09] hover:text-[#F4F4F6]'
+                      ? 'bg-[#2DD4BF] text-[#09090B]'
+                      : 'bg-white/[0.05] text-[#9B9CA6] hover:bg-white/[0.1] hover:text-[#F5F2EB]'
                   }`}
                 >
                   {p.shortName}
@@ -313,23 +324,21 @@ export function LibraryView({
           </div>
         </div>
 
-        {/* CONTENT: POSTER WALL, LIST, OR EMPTY STATE */}
+        {/* CONTENT: SPACIOUS ROUNDED POSTER WALL, CARD LIST, OR EMPTY STATE */}
         {filteredGames.length === 0 ? (
-          <div className="flex flex-col items-center justify-center bg-[#0C0E13] px-6 py-24 text-center">
-            <p className="font-display text-4xl font-bold text-[#F4F4F6]">
-              {dict.library.emptyTitle}
-            </p>
-            <p className="mt-2 max-w-md text-sm text-[#8C93A3]">{dict.library.emptyDesc}</p>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="mt-7 bg-[#F5E100] px-6 py-3 text-xs font-bold tracking-wide text-[#070709] transition-all hover:brightness-105"
-            >
-              {dict.library.resetFilters}
-            </button>
-          </div>
+          <ConsoleEmptyState
+            icon={<Library className="h-6 w-6" aria-hidden="true" />}
+            title={dict.library.emptyTitle}
+            description={dict.library.emptyDesc}
+            accent="yellow"
+            action={
+              <ConsoleButton variant="primary" size="md" onClick={resetFilters}>
+                {dict.library.resetFilters}
+              </ConsoleButton>
+            }
+          />
         ) : density === 'poster' ? (
-          <div className="grid grid-cols-2 gap-x-5 gap-y-9 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-x-5 gap-y-9 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             {filteredGames.map((game) => {
               const platform = CONSOLES_BY_ID[game.platformId];
               const isFav = favoriteIds.includes(game.id);
@@ -341,7 +350,7 @@ export function LibraryView({
                       type="button"
                       data-game-id={game.id}
                       onClick={() => onOpenGame(game)}
-                      className="evo-tile block w-full overflow-hidden text-left shadow-[0_14px_34px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.07] hover:ring-[#F5E100]"
+                      className="evo-tile block w-full overflow-hidden rounded-2xl text-left shadow-[0_18px_40px_rgba(0,0,0,0.48)] ring-1 ring-white/[0.09] hover:ring-[#FF4D2E]"
                     >
                       <GameCover
                         game={game}
@@ -354,30 +363,30 @@ export function LibraryView({
                       type="button"
                       onClick={() => onToggleFavorite(game.id)}
                       aria-label={isFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd}
-                      className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-[#070709]/80 backdrop-blur-sm transition-all ${
+                      className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all ${
                         isFav
-                          ? 'text-[#F5E100] ring-1 ring-[#F5E100]/60'
-                          : 'text-[#C9CED8] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#F4F4F6]'
+                          ? 'bg-[#FF4D2E] text-[#F5F2EB] shadow-md'
+                          : 'bg-[#09090B]/70 text-[#F5F2EB] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#09090B]'
                       }`}
                     >
                       <Heart className={`h-3.5 w-3.5 ${isFav ? 'fill-current' : ''}`} aria-hidden="true" />
                     </button>
                   </div>
 
-                  <div className="mt-3 flex items-baseline justify-between gap-2">
-                    <h3 className="truncate text-sm font-semibold text-[#F4F4F6] group-hover:text-[#F5E100] transition-colors">
+                  <div className="mt-3 flex items-baseline justify-between gap-2 px-0.5">
+                    <h3 className="truncate text-sm font-bold text-[#F5F2EB] transition-colors group-hover:text-[#FF4D2E]">
                       {game.title}
                     </h3>
-                    <span className="font-mono-tabular shrink-0 text-xs font-medium text-[#0EA5FF]">
+                    <span className="font-mono-tabular shrink-0 text-[11px] font-semibold text-[#2DD4BF]">
                       {platform?.shortName}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-[#8C93A3]">
-                    {game.genre} · <span className="tabular-nums">{game.year}</span>
+                  <p className="mt-0.5 px-0.5 text-xs text-[#9B9CA6]">
+                    {game.genre} · <span className="font-mono-tabular">{game.year}</span>
                     {mins > 0 && (
                       <>
                         {' · '}
-                        <span className="font-mono-tabular text-[#9CA3AF]">
+                        <span className="font-mono-tabular text-[#D6D3CB]">
                           {(mins / 60).toFixed(1)}h
                         </span>
                       </>
@@ -388,15 +397,16 @@ export function LibraryView({
             })}
           </div>
         ) : (
-          <div className="divide-y divide-white/[0.06] border-b border-white/[0.06]">
+          <div className="space-y-2.5">
             {filteredGames.map((game) => {
               const platform = CONSOLES_BY_ID[game.platformId];
               const isFav = favoriteIds.includes(game.id);
               const mins = playTimes[game.id] ?? game.playTimeMinutes;
+              const status = getGameVerificationStatus(game);
               return (
                 <div
                   key={game.id}
-                  className="group flex items-center gap-4 py-3.5 transition-colors hover:bg-white/[0.025]"
+                  className="evo-panel group flex items-center gap-4 rounded-2xl px-4 py-3 transition-colors hover:border-white/[0.16] hover:bg-[#191B23]"
                 >
                   <button
                     type="button"
@@ -409,34 +419,34 @@ export function LibraryView({
                       role="thumb"
                       language={language}
                       showFamilyEdge={false}
-                      className="h-16 w-12 shrink-0"
+                      className="h-16 w-12 shrink-0 rounded-xl"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2.5">
-                        <h3 className="font-display truncate text-2xl font-bold tracking-wide text-[#F4F4F6] group-hover:text-[#F5E100] transition-colors">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h3 className="font-display truncate text-2xl leading-none font-extrabold tracking-wide text-[#F5F2EB] transition-colors group-hover:text-[#FF4D2E]">
                           {game.title}
                         </h3>
                         <span
-                          className={`font-mono-tabular shrink-0 text-[10px] font-bold tracking-[0.08em] ${
-                            getGameVerificationStatus(game) === 'REAL'
-                              ? 'text-[#0EA5FF]'
-                              : getGameVerificationStatus(game) === 'DEMO'
-                              ? 'text-[#F5E100]'
-                              : 'text-[#D1D5DB]'
+                          className={`font-mono-tabular shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-[0.08em] ${
+                            status === 'REAL'
+                              ? 'bg-[#2DD4BF]/16 text-[#2DD4BF]'
+                              : status === 'DEMO'
+                              ? 'bg-[#FBBF24]/16 text-[#FBBF24]'
+                              : 'bg-white/[0.08] text-[#F5F2EB]'
                           }`}
                         >
-                          {dict.verification[getGameVerificationStatus(game)]}
+                          {dict.verification[status]}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-[#8C93A3]">
+                      <p className="mt-1 truncate text-xs text-[#9B9CA6]">
                         {platform?.name} · {platform?.familyLabel} · {game.genre} ·{' '}
-                        <span className="tabular-nums">{game.year}</span>
+                        <span className="font-mono-tabular">{game.year}</span>
                       </p>
                     </div>
-                    <span className="font-mono-tabular hidden text-xs text-[#0EA5FF] sm:inline">
+                    <span className="font-mono-tabular hidden w-20 shrink-0 text-right text-xs font-semibold text-[#2DD4BF] sm:inline">
                       {mins > 0 ? `${(mins / 60).toFixed(1)} h` : '—'}
                     </span>
-                    <span className="font-mono-tabular hidden text-xs text-[#9CA3AF] md:inline">
+                    <span className="font-mono-tabular hidden w-16 shrink-0 text-right text-xs text-[#9B9CA6] md:inline">
                       {game.estimatedSizeGb} GB
                     </span>
                   </button>
@@ -446,8 +456,8 @@ export function LibraryView({
                     aria-label={isFav ? dict.modal.favoriteRemove : dict.modal.favoriteAdd}
                     className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
                       isFav
-                        ? 'text-[#F5E100] bg-[#F5E100]/14'
-                        : 'text-[#8C93A3] hover:bg-white/[0.06] hover:text-[#F4F4F6]'
+                        ? 'bg-[#FF4D2E] text-[#F5F2EB]'
+                        : 'text-[#9B9CA6] hover:bg-white/[0.08] hover:text-[#F5F2EB]'
                     }`}
                   >
                     <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} aria-hidden="true" />

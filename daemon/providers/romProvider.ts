@@ -6,7 +6,7 @@ import {
   isPathInsideBase,
   safeReadDirSync,
   safeStatSync,
-  slugifyId,
+  stableEntitySlug,
   titleFromFilename,
 } from '../fsUtils.ts';
 import type { DaemonGameProvider, DaemonScanContext, ProviderScanResult } from './types.ts';
@@ -187,7 +187,8 @@ export class RomScannerProvider implements DaemonGameProvider {
         if (!match) continue;
 
         const title = titleFromFilename(filePath);
-        const logicalKey = `${match.platformId}::${slugifyId(title)}`;
+        const titleSlug = stableEntitySlug(title);
+        const logicalKey = `${match.platformId}::${titleSlug}`;
         if (seenLogical.has(logicalKey)) continue;
 
         seenPaths.add(normalizedPath);
@@ -200,7 +201,7 @@ export class RomScannerProvider implements DaemonGameProvider {
         }
 
         const stat = safeStatSync(filePath);
-        const id = `rom-${match.platformId}-${slugifyId(title)}`;
+        const id = `rom-${match.platformId}-${titleSlug}`;
 
         byId.set(id, {
           id,

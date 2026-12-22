@@ -399,8 +399,8 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen bg-[#070709] text-[#F4F4F6]">
-      {/* Persistent Collapsible EVO Lateral Navigation */}
+    <div className="evo-shell-canvas flex min-h-screen flex-col text-[#F5F2EB]">
+      {/* Mobile-only slide-over navigation drawer */}
       <SideRail
         activeSection={activeSection}
         collapsed={state.settings.sidebarCollapsed}
@@ -415,7 +415,7 @@ export default function App() {
         onOpenQuickMenu={toggleQuickMenu}
       />
 
-      {/* Right Main Console Workspace */}
+      {/* Full-width widescreen console workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           activeSection={activeSection}
@@ -426,6 +426,9 @@ export default function App() {
           dict={dict}
           gamepads={gamepads}
           connection={platform.connection}
+          quickMenuKey={state.settings.quickMenuKey}
+          onSelectSection={navigateTo}
+          onOpenQuickMenu={toggleQuickMenu}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenControllers={handleOpenControllers}
           onOpenSystem={handleOpenSystem}

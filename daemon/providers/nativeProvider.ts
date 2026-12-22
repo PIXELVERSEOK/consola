@@ -12,7 +12,7 @@ import {
   safeReadDirSync,
   safeReadTextSync,
   safeStatSync,
-  slugifyId,
+  stableEntitySlug,
   titleFromFilename,
 } from '../fsUtils.ts';
 import type {
@@ -132,7 +132,7 @@ export class NativeLinuxProvider implements DaemonGameProvider {
         if (seenKeys.has(normalizedKey)) continue;
         seenKeys.add(normalizedKey);
 
-        const id = `native-desktop-${slugifyId(name)}`;
+        const id = `native-desktop-${stableEntitySlug(name)}`;
         if (byId.has(id)) continue;
 
         const displayCommand = [resolvedExecutable ?? parsedExec.executable, ...parsedExec.args].join(' ');
@@ -201,7 +201,7 @@ export class NativeLinuxProvider implements DaemonGameProvider {
         const fileStat = safeStatSync(fullPath);
         const executable = isExecutableFileSync(fullPath);
         const title = titleFromFilename(fullPath);
-        const id = `native-appimage-${slugifyId(title)}`;
+        const id = `native-appimage-${stableEntitySlug(title)}`;
         if (byId.has(id)) continue;
 
         if (executable) {

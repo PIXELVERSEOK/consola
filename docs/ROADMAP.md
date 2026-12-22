@@ -1,49 +1,43 @@
 # Hoja de ruta — EVO CONSOLE OS
 
-## Estado real de las etapas
+Estado consolidado tras el cierre técnico de la **Fase 2.2**, organizado de forma honesta en cinco categorías.
 
-### Etapa 1 — EVO Launcher 0.1.0 (Completada)
-- Identidad visual consolidada (negro `#070709`, amarillo eléctrico `#F5E100`, azul eléctrico `#0EA5FF`).
-- 6 pantallas funcionales: `HOME`, `LIBRARY`, `CONSOLES`, `EMULATORS`, `PERFORMANCE`, `SETTINGS`.
-- Búsqueda, filtros, favoritos, recientes y configuración bilingüe (`es` / `en`).
-- Navegación con ratón, teclado (`Q/E`, `Esc`, `Tab`) y Gamepad API.
-- 6 artes clave locales + carátulas SVG geométricas de respaldo.
+## 1. Implementado en código
 
-### Etapa 2 — Núcleo de integración (Completada)
-- Contrato central tipado `EvoPlatform`.
-- Adaptadores separados `DemoPlatformAdapter` y `LinuxPlatformAdapter`.
-- Estados de conexión reales (`DISCONNECTED`, `CONNECTING`, `CONNECTED`, `ERROR`) visibles en la UI.
-- Flujo estricto de validación de lanzamiento sin simulaciones engañosas.
-- Persistencia v2 separada entre preferencias de usuario y datos de sistema con migración desde v1.
-- Suite inicial de 8 pruebas unitarias (`npm test`).
+- **Frontend EVO Launcher (8 vistas):** `HOME`, `LIBRARY`, `PC GAMES`, `CONSOLES`, `EMULATORS`, `PERFORMANCE`, `CAPTURES`, `SETTINGS`, bilingüe (`es` / `en`), teclado + Gamepad API, recursos e `@fontsource/*` locales.
+- **Contrato `EvoPlatform` y adaptadores:** `DemoPlatformAdapter` (aislado, solo `DEMO`), `LinuxPlatformAdapter` (HTTP loopback sin fuga de `DEMO`), persistencia v2 separada con migración v1.
+- **Parsers estrictos (`src/services/linuxBridge.ts`):** `parseDaemonGameItem()` y `parseDaemonSourceDescriptor()` sin valores fabricados (`'unknown'` en `GameAvailabilityState` cuando falta el estado; booleanos explícitos `supportsInstallCheck` y `supportsLaunch`).
+- **EVO Linux Daemon 0.1 (`daemon/`):** servidor HTTP `127.0.0.1:47610`, CLI (`--status`, `--diagnostics`, `--rescan`, `--port`, `--config`), configuración XDG sin sobrescribir JSON corrupto y logger persistente.
+- **Proveedores y emuladores:** Steam (`libraryfolders.vdf`, `appmanifest_*.acf`, nativo + Flatpak), Heroic (Epic/Legendary + GOG), Lutris (YAML locales), Nativo (`.desktop` `Categories=Game` + `.AppImage`), escáner de ROMs y detector de 15 emuladores (incluye `cemu`).
+- **Lanzamiento seguro y parser FreeDesktop:** `parseDesktopExec()` conforme a especificación y `spawn(cmd, args, { shell: false })`.
+- **Telemetría:** lectura OS + `sysfs`/`DRM`/`hwmon` para Intel (`0x8086`), AMD (`0x1002`), NVIDIA (`0x10de`) y muestreo temporal CPU/energía (`≥200 ms`), manteniendo métricas ausentes o corruptas en `null`.
+- **Instalador, rollback y protección de rutas:** `daemon/install.sh` (Node estable `>= 20.19.0`, staging temporal, validación previa, backup, swap y rollback automático), `daemon/path_guard.sh` y `daemon/uninstall.sh` (`--purge` opcional).
+- **Automatización:** script `npm run test:all` y workflow `.github/workflows/ci.yml` en Node.js `22.x`.
 
-### Etapa 3 — Preparación para migración a Codex (Completada)
-- Auditoría de portabilidad y dependencias heredadas de AI Studio.
-- `package.json` actualizado con `engines`, versión `0.1.0` y script `clean` multiplataforma.
-- Generación de `package-lock.json` para instalaciones reproducibles con `npm ci`.
-- `.env.example` y `.gitignore` ajustados.
-- Documentación técnica completa (`README.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/CODEX-HANDOFF.md`).
+## 2. Cubierto por pruebas automatizadas
 
----
+- **`tests/platform.test.ts` (14 suites):** normalización URL, aislamiento DEMO/LINUX, flujo de lanzamiento validado, almacenamiento v2, adaptadores multi-fuente, `GameSourceProvider`, JSON malformado en HTTP `200`, `appliedToHardware: false`, `errorCode` del daemon y validación estricta de `parseDaemonGameItem()` y `parseDaemonSourceDescriptor()`.
+- **`tests/daemon.test.ts` (27 suites):** Steam/Heroic/Lutris/Nativo/ROMs/Emuladores, casos de regresión de symlinks/IDs no ASCII/`daemon.json` corrupto, `parseDesktopExec()`, límites exactos de Node.js `>= 20.19.0` (incluyendo prerelease y malformadas), `xdg-open` y `shell: false`, `sysfs` corrupto/Intel/AMD/NVIDIA, staging/actualización/fallos preservando runtime/config/logs, rollback real ante fallo de `systemctl` (actualización e instalación fresca) y protección de rutas en `install.sh` y `uninstall.sh`.
 
-## Funcionalidades pendientes (dependen del sistema Linux real)
+## 3. Validado mediante ejecución real
 
-1. **Daemon local `evo-daemon` (HTTP/Unix socket):**
-   - Implementación en Fedora Atomic / Bazzite (Rust, Go o Node/TypeScript).
-   - Endpoints `/v1/status`, `/v1/capabilities`, `/v1/hardware`, `/v1/emulators`, `/v1/games/:id/availability`, `/v1/games/launch`, `/v1/performance/profile`.
-2. **Telemetría real de hardware:**
-   - Lectura de `sysfs`, `lm-sensors`, `DRM`, `RAPL`/`powercap` y RPM de ventiladores.
-3. **Gestión real de energía:**
-   - Integración con `power-profiles-daemon` / `cpufreq` / `ryzenadj`.
-4. **Detección y ejecución real de emuladores:**
-   - Detección Flatpak y ejecución bajo Wayland / Gamescope (`RetroArch`, `PCSX2`, `RPCS3`, `Dolphin`, `PPSSPP`, `DuckStation`, `Flycast`, `melonDS`, etc.).
-5. **Escáner real de biblioteca:**
-   - Indexación local de ROMs/ISOs y descarga opcional de metadatos/carátulas.
-6. **Entrada nativa con SDL3 / udev:**
-   - Soporte completo de Xbox, DualSense, DualShock, vibración y giroscopio.
-7. **Gestión de partidas guardadas y actualizaciones atómicas:**
-   - Directorios XDG y `rpm-ostree` / `bootc`.
-8. **Mejoras de calidad fuera de AI Studio:**
-   - Pruebas de componentes UI (p. ej. Playwright o Vitest/RTL).
-   - Eliminación opcional de dependencias heredadas no usadas (`@google/genai`, `express`, `dotenv`).
-   - Fuentes locales empaquetadas para uso 100% offline.
+- Integración HTTP real extremo a extremo entre `LinuxPlatformAdapter` y `EvoDaemonServer` (consulta, disponibilidad, lanzamiento, reescaneo, diagnóstico y pérdida de conexión).
+- Arranque real autónomo del daemon instalado en `$APP_DIR` después de eliminar el checkout temporal.
+- Ejecución real de `spawn` verificando `shell: false` con metacaracteres.
+- Ciclo completo de instalación, actualización, fallo controlado con preservación, rollback por error de `systemctl` y desinstalación en directorios temporales aislados.
+
+## 4. Pendiente de validación en hardware Linux
+
+- `systemctl --user enable/start/restart/stop/status` en sesión gráfica real (Fedora Atomic / Bazzite / Ubuntu / Arch).
+- Handoff D-Bus/Wayland real de `xdg-open` hacia Steam, Heroic y Lutris instalados.
+- Ejecución de ROMs con emuladores Flatpak y binarios reales.
+- Lecturas reales de sensores GPU Intel (`i915`/`xe`), AMD, NVIDIA, energía y ventiladores en hardware físico.
+
+## 5. Funcionalidades futuras
+
+- Soporte para la base SQLite `pga.db` de Lutris además de archivos YAML.
+- Lectura de `gpuUsagePct` en GPUs Intel mediante `perf` / `intel_gpu_top` cuando el usuario otorgue permisos.
+- Helper privilegiado para aplicar perfiles TDP / `cpufreq` / `ryzenadj` / `power-profiles-daemon` en hardware.
+- Integración nativa con Gamescope / Wayland y soporte de mandos con SDL3 / `udev`.
+- Gestión de partidas guardadas XDG y actualizaciones atómicas `rpm-ostree` / `bootc`.
+- Pruebas E2E de interfaz (p. ej. Playwright) y limpieza opcional de dependencias heredadas sin uso (`@google/genai`, `express`, `dotenv`).

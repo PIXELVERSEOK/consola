@@ -71,7 +71,8 @@ export type GameAvailabilityState =
   | 'available'
   | 'missing_files'
   | 'unavailable_offline'
-  | 'demo_virtual';
+  | 'demo_virtual'
+  | 'unknown';
 
 export interface GameItem {
   id: string;

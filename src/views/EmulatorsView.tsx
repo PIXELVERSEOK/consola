@@ -5,6 +5,13 @@ import { EmulatorRuntimeStatus } from '../types/platform';
 import { EMULATORS, EMULATORS_BY_ID } from '../data/emulators';
 import { CONSOLES_BY_ID } from '../data/consoles';
 import { Dictionary } from '../data/i18n';
+import {
+  ConsoleButton,
+  ConsolePageHeader,
+  ConsoleSwitch,
+  EVO_INPUT_CLASS,
+  EVO_SELECT_CLASS,
+} from '../components/ConsolePrimitives';
 
 interface EmulatorsViewProps {
   emulatorConfigs: Record<string, EmulatorConfig>;
@@ -68,10 +75,17 @@ export function EmulatorsView({
     return kind;
   };
 
+  const stateBadgeClass = (kind: RuntimeStateKind) => {
+    if (kind === 'INSTALADO') return 'bg-[#2DD4BF]/18 text-[#2DD4BF]';
+    if (kind === 'DISPONIBLE') return 'bg-[#FBBF24]/18 text-[#FBBF24]';
+    if (kind === 'NO VERIFICADO') return 'bg-white/[0.08] text-[#B8BAC4]';
+    return 'bg-red-500/18 text-red-300';
+  };
+
   const stateColor = (kind: RuntimeStateKind) => {
-    if (kind === 'INSTALADO') return 'text-[#0EA5FF]';
-    if (kind === 'DISPONIBLE') return 'text-[#F5E100]';
-    if (kind === 'NO VERIFICADO') return 'text-[#9CA3AF]';
+    if (kind === 'INSTALADO') return 'text-[#2DD4BF]';
+    if (kind === 'DISPONIBLE') return 'text-[#FBBF24]';
+    if (kind === 'NO VERIFICADO') return 'text-[#B8BAC4]';
     return 'text-red-300';
   };
 
@@ -125,41 +139,43 @@ export function EmulatorsView({
   };
 
   return (
-    <div className="evo-view-enter evo-ambient-top">
-      <div className="mx-auto max-w-[2040px] space-y-8 px-4 py-8 sm:px-6 lg:px-10 2xl:px-14">
-        <header className="space-y-2">
-          <h1 className="font-display text-5xl font-extrabold tracking-tight text-[#F4F4F6] sm:text-6xl">
-            {dict.emulators.title}
-          </h1>
-          <p className="max-w-3xl text-sm text-[#8C93A3]">
-            {dict.emulators.subtitle} {dict.emulators.disclaimer}
-          </p>
-        </header>
+    <div className="evo-view-enter">
+      <div className="mx-auto max-w-[1960px] space-y-8 px-4 pt-6 pb-12 sm:px-6 lg:px-10 2xl:px-14">
+        <ConsolePageHeader
+          kicker={language === 'es' ? 'CENTRO DE EMULACIÓN' : 'EMULATION CONTROL'}
+          title={dict.emulators.title}
+          subtitle={`${dict.emulators.subtitle} ${dict.emulators.disclaimer}`}
+        />
 
-        {/* Honest 4-state availability bar */}
-        <section className="grid grid-cols-2 divide-x divide-white/[0.07] border-y border-white/[0.07] md:grid-cols-4">
+        {/* 4-State Bento Counter Cards */}
+        <section className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
           {(
             [
-              ['INSTALADO', counts.INSTALADO, 'text-[#0EA5FF]'],
-              ['DISPONIBLE', counts.DISPONIBLE, 'text-[#F5E100]'],
-              ['NO INSTALADO', counts['NO INSTALADO'], 'text-red-300'],
-              ['NO VERIFICADO', counts['NO VERIFICADO'], 'text-[#9CA3AF]'],
+              ['INSTALADO', counts.INSTALADO, 'rgba(45,212,191,0.16)'],
+              ['DISPONIBLE', counts.DISPONIBLE, 'rgba(251,191,36,0.16)'],
+              ['NO INSTALADO', counts['NO INSTALADO'], 'rgba(248,113,113,0.16)'],
+              ['NO VERIFICADO', counts['NO VERIFICADO'], 'rgba(255,255,255,0.06)'],
             ] as const
-          ).map(([kind, count, color]) => {
+          ).map(([kind, count, glow]) => {
             const active = stateFilter === kind;
             return (
               <button
                 key={kind}
                 type="button"
                 onClick={() => setStateFilter((prev) => (prev === kind ? 'all' : kind))}
-                className={`px-4 py-5 text-left transition-colors ${
-                  active ? 'bg-white/[0.05]' : 'hover:bg-white/[0.025]'
+                className={`evo-tile relative overflow-hidden rounded-3xl border px-6 py-5 text-left transition-colors ${
+                  active
+                    ? 'border-[#FF4D2E] ring-2 ring-[#FF4D2E]/40'
+                    : 'border-white/[0.08] hover:border-white/[0.2]'
                 }`}
+                style={{
+                  backgroundImage: `radial-gradient(circle at 90% 10%, ${glow} 0%, transparent 64%), linear-gradient(160deg, #171820 0%, #0E0F14 100%)`,
+                }}
               >
-                <p className="text-xs font-semibold tracking-[0.06em] text-[#9CA3AF]">
+                <p className="font-mono-tabular text-[11px] font-bold tracking-[0.12em] text-[#9B9CA6]">
                   {stateLabel(kind)}
                 </p>
-                <p className={`font-display mt-1 text-4xl font-bold tabular-nums ${color}`}>
+                <p className={`font-display mt-1.5 text-5xl leading-none font-extrabold tabular-nums ${stateColor(kind)}`}>
                   {count}
                 </p>
               </button>
@@ -167,11 +183,11 @@ export function EmulatorsView({
           })}
         </section>
 
-        {/* Search & Filter Row */}
+        {/* Search & Reset Row */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative min-w-[240px] flex-1 max-w-md">
+          <div className="relative max-w-md min-w-[240px] flex-1">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8C93A3]"
+              className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#9B9CA6]"
               aria-hidden="true"
             />
             <input
@@ -183,14 +199,14 @@ export function EmulatorsView({
                   ? 'Buscar emulador, sistema o Flatpak…'
                   : 'Search emulator, system, or Flatpak…'
               }
-              className="h-11 w-full bg-[#0C0E13] pr-9 pl-10 text-sm text-[#F4F4F6] placeholder-[#8C93A3] ring-1 ring-inset ring-white/[0.08] focus:ring-[#F5E100] focus:outline-none"
+              className={`${EVO_INPUT_CLASS} w-full pr-10 pl-11`}
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label={language === 'es' ? 'Limpiar búsqueda' : 'Clear search'}
-                className="absolute top-1/2 right-3 -translate-y-1/2 text-[#8C93A3] hover:text-[#F4F4F6]"
+                className="absolute top-1/2 right-3.5 -translate-y-1/2 text-[#9B9CA6] hover:text-[#F5F2EB]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -198,22 +214,18 @@ export function EmulatorsView({
           </div>
 
           {stateFilter !== 'all' && (
-            <button
-              type="button"
-              onClick={() => setStateFilter('all')}
-              className="h-10 bg-white/[0.06] px-4 text-xs font-semibold text-[#F4F4F6] hover:bg-white/[0.12]"
-            >
+            <ConsoleButton variant="secondary" size="sm" onClick={() => setStateFilter('all')}>
               {dict.library.resetFilters}
-            </button>
+            </ConsoleButton>
           )}
         </div>
 
-        {/* Split Administration Center */}
-        <div className="grid gap-8 xl:grid-cols-[0.95fr_1.05fr]">
-          {/* Left Emulator Catalog */}
-          <div className="divide-y divide-white/[0.06] border-t border-white/[0.07]">
+        {/* Split Rack Console */}
+        <div className="grid gap-8 xl:grid-cols-[0.9fr_1.1fr]">
+          {/* Left Emulator Catalog Cards */}
+          <div className="space-y-2.5 self-start">
             {filteredEmulators.length === 0 ? (
-              <div className="bg-[#0C0E13] px-6 py-14 text-center text-xs text-[#8C93A3]">
+              <div className="evo-panel rounded-3xl px-6 py-14 text-center text-xs text-[#9B9CA6]">
                 {dict.library.emptyTitle}
               </div>
             ) : (
@@ -226,24 +238,26 @@ export function EmulatorsView({
                     key={emu.id}
                     type="button"
                     onClick={() => setSelectedId(emu.id)}
-                    className={`flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors ${
-                      isSelected ? 'bg-[#141824]' : 'hover:bg-white/[0.025]'
+                    className={`flex w-full items-center justify-between gap-4 rounded-2xl border px-5 py-4 text-left transition-all ${
+                      isSelected
+                        ? 'border-[#FF4D2E] bg-[#1C1618] shadow-[0_14px_30px_rgba(0,0,0,0.4)]'
+                        : 'border-white/[0.07] bg-[#121319] hover:border-white/[0.18] hover:bg-[#181A22]'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-2.5">
                         <span
-                          className={`font-display text-2xl font-bold tracking-wide ${
-                            isSelected ? 'text-[#F5E100]' : 'text-[#F4F4F6]'
+                          className={`font-display text-2xl leading-none font-extrabold tracking-wide ${
+                            isSelected ? 'text-[#FF4D2E]' : 'text-[#F5F2EB]'
                           }`}
                         >
                           {emu.name}
                         </span>
-                        <span className="font-mono-tabular text-xs text-[#8C93A3]">
+                        <span className="font-mono-tabular text-xs text-[#9B9CA6]">
                           {rt?.detectedVersion || emu.plannedVersion}
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-xs text-[#9CA3AF]">
+                      <p className="mt-1 truncate text-xs text-[#9B9CA6]">
                         {emu.supportedPlatforms
                           .slice(0, 4)
                           .map((id) => CONSOLES_BY_ID[id]?.shortName || id.toUpperCase())
@@ -254,7 +268,7 @@ export function EmulatorsView({
                       </p>
                     </div>
                     <span
-                      className={`font-mono-tabular shrink-0 text-xs font-semibold ${stateColor(kind)}`}
+                      className={`font-mono-tabular shrink-0 rounded-full px-3 py-1 text-[10px] font-bold ${stateBadgeClass(kind)}`}
                     >
                       {stateLabel(kind)}
                     </span>
@@ -264,42 +278,43 @@ export function EmulatorsView({
             )}
           </div>
 
-          {/* Right Configuration & Diagnostics Inspector */}
-          <section className="self-start bg-[#0C0E13] p-6 sm:p-8 xl:sticky xl:top-24">
-            <div className="border-b border-white/[0.08] pb-5">
+          {/* Right Sticky Rack Inspector */}
+          <section className="evo-panel-strong self-start overflow-hidden rounded-[28px] p-6 sm:p-8 xl:sticky xl:top-24">
+            <div className="border-b border-white/[0.08] pb-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono-tabular text-xs font-medium text-[#0EA5FF]">
+                <span className="font-mono-tabular rounded-full bg-[#2DD4BF]/14 px-3 py-1 text-[11px] font-bold text-[#2DD4BF]">
                   {selected.integrationMethod}
                 </span>
-                <span className={`font-mono-tabular text-xs font-bold ${stateColor(selectedKind)}`}>
+                <span className={`font-mono-tabular rounded-full px-3 py-1 text-[10px] font-bold ${stateBadgeClass(selectedKind)}`}>
                   {stateLabel(selectedKind)}
                 </span>
               </div>
-              <h2 className="font-display mt-2 text-5xl font-extrabold tracking-tight text-[#F4F4F6]">
+              <h2 className="font-display mt-3 text-5xl leading-none font-extrabold tracking-tight text-[#F5F2EB]">
                 {selected.name}
               </h2>
-              <p className="mt-2.5 text-sm leading-relaxed text-[#D1D5DB]">
+              <p className="mt-2.5 text-sm leading-relaxed text-[#B8BAC4]">
                 {language === 'es' ? selected.compatibilityEs : selected.compatibilityEn}
               </p>
 
               {/* Runtime Executable & Dependency Details */}
-              <div className="mt-4 grid gap-3 bg-[#070709]/85 p-4 text-xs sm:grid-cols-2">
-                <div>
-                  <p className="flex items-center gap-1.5 text-xs text-[#8C93A3]">
-                    <FileTerminal className="h-3.5 w-3.5 text-[#0EA5FF]" aria-hidden="true" />
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                <div className="min-w-0 rounded-2xl bg-black/35 p-4 text-xs ring-1 ring-inset ring-white/[0.07]">
+                  <p className="flex items-center gap-1.5 text-[#9B9CA6]">
+                    <FileTerminal className="h-3.5 w-3.5 text-[#2DD4BF]" aria-hidden="true" />
                     <span>{language === 'es' ? 'Ruta de ejecutable' : 'Executable path'}</span>
                   </p>
-                  <p className="font-mono-tabular mt-1 truncate text-[#E5E7EB]">
+                  <p className="font-mono-tabular mt-1.5 truncate font-semibold text-[#F5F2EB]">
                     {selectedRuntime?.executablePath ||
-                      (language === 'es' ? 'No detectado (modo DEMO)' : 'Not detected (DEMO mode)')}
+                      selectedRuntime?.reason ||
+                      (language === 'es' ? 'No detectado en el sistema' : 'Not detected on system')}
                   </p>
                 </div>
-                <div>
-                  <p className="flex items-center gap-1.5 text-xs text-[#8C93A3]">
-                    <ShieldAlert className="h-3.5 w-3.5 text-[#F5E100]" aria-hidden="true" />
+                <div className="rounded-2xl bg-black/35 p-4 text-xs ring-1 ring-inset ring-white/[0.07]">
+                  <p className="flex items-center gap-1.5 text-[#9B9CA6]">
+                    <ShieldAlert className="h-3.5 w-3.5 text-[#FBBF24]" aria-hidden="true" />
                     <span>{language === 'es' ? 'Dependencias' : 'Dependencies'}</span>
                   </p>
-                  <p className="mt-1 text-[#D1D5DB]">
+                  <p className="mt-1.5 font-semibold text-[#D6D3CB]">
                     {selected.defaultConfig.videoBackend} · SDL2/SDL3 ·{' '}
                     {selected.supportedPlatforms.length}{' '}
                     {language === 'es' ? 'plataformas' : 'platforms'}
@@ -311,18 +326,18 @@ export function EmulatorsView({
             <div className="mt-6 space-y-6">
               {/* Video */}
               <div className="space-y-4">
-                <p className="text-xs font-semibold tracking-[0.06em] text-[#F5E100]">
+                <p className="font-mono-tabular text-[11px] font-bold tracking-[0.14em] text-[#FF4D2E] uppercase">
                   {language === 'es' ? 'Vídeo y renderizado' : 'Video & rendering'}
                 </p>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="space-y-1.5 text-xs">
-                    <span className="block text-[#8C93A3]">{dict.emulators.backend}</span>
+                    <span className="block pl-1 text-[#9B9CA6]">{dict.emulators.backend}</span>
                     <select
                       value={draft.videoBackend}
                       onChange={(e) =>
                         setDraft((d) => ({ ...d, videoBackend: e.target.value as VideoBackend }))
                       }
-                      className="h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                      className={`${EVO_SELECT_CLASS} w-full`}
                     >
                       <option value="Vulkan">Vulkan</option>
                       <option value="OpenGL">OpenGL</option>
@@ -331,29 +346,29 @@ export function EmulatorsView({
                   </label>
 
                   <label className="space-y-1.5 text-xs">
-                    <span className="block text-[#8C93A3]">{dict.emulators.resolution}</span>
+                    <span className="block pl-1 text-[#9B9CA6]">{dict.emulators.resolution}</span>
                     <input
                       type="text"
                       value={draft.internalResolution}
                       onChange={(e) =>
                         setDraft((d) => ({ ...d, internalResolution: e.target.value }))
                       }
-                      className="h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                      className={`${EVO_INPUT_CLASS} w-full`}
                     />
                   </label>
 
                   <label className="space-y-1.5 text-xs">
-                    <span className="block text-[#8C93A3]">{dict.emulators.shader}</span>
+                    <span className="block pl-1 text-[#9B9CA6]">{dict.emulators.shader}</span>
                     <input
                       type="text"
                       value={draft.shaderPreset}
                       onChange={(e) => setDraft((d) => ({ ...d, shaderPreset: e.target.value }))}
-                      className="h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                      className={`${EVO_INPUT_CLASS} w-full`}
                     />
                   </label>
 
                   <label className="space-y-1.5 text-xs">
-                    <span className="block text-[#8C93A3]">{dict.emulators.frameLimit}</span>
+                    <span className="block pl-1 text-[#9B9CA6]">{dict.emulators.frameLimit}</span>
                     <input
                       type="number"
                       min={30}
@@ -363,33 +378,35 @@ export function EmulatorsView({
                       onChange={(e) =>
                         setDraft((d) => ({ ...d, frameLimit: Number(e.target.value) || 60 }))
                       }
-                      className="font-mono-tabular h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                      className={`${EVO_INPUT_CLASS} font-mono-tabular w-full`}
                     />
                   </label>
                 </div>
 
-                <div className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
-                  <ConsoleSwitchRow
+                <div className="space-y-2.5">
+                  <ConsoleSwitch
+                    compact
                     label={dict.emulators.vsync}
                     checked={draft.vsync}
-                    onToggle={() => setDraft((d) => ({ ...d, vsync: !d.vsync }))}
+                    onChange={(next) => setDraft((d) => ({ ...d, vsync: next }))}
                   />
-                  <ConsoleSwitchRow
+                  <ConsoleSwitch
+                    compact
                     label={dict.emulators.integerScaling}
                     checked={draft.integerScaling}
-                    onToggle={() => setDraft((d) => ({ ...d, integerScaling: !d.integerScaling }))}
+                    onChange={(next) => setDraft((d) => ({ ...d, integerScaling: next }))}
                   />
                 </div>
               </div>
 
               {/* Audio, Input & Saves */}
               <div className="space-y-4">
-                <p className="text-xs font-semibold tracking-[0.06em] text-[#0EA5FF]">
+                <p className="font-mono-tabular text-[11px] font-bold tracking-[0.14em] text-[#2DD4BF] uppercase">
                   {language === 'es' ? 'Audio, entrada y rutas' : 'Audio, input & paths'}
                 </p>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="space-y-1.5 text-xs">
-                    <span className="block text-[#8C93A3]">{dict.emulators.controllerPreset}</span>
+                    <span className="block pl-1 text-[#9B9CA6]">{dict.emulators.controllerPreset}</span>
                     <select
                       value={draft.controllerProfile}
                       onChange={(e) =>
@@ -398,7 +415,7 @@ export function EmulatorsView({
                           controllerProfile: e.target.value as 'xbox' | 'playstation' | 'auto',
                         }))
                       }
-                      className="h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                      className={`${EVO_SELECT_CLASS} w-full`}
                     >
                       <option value="auto">Auto (SDL)</option>
                       <option value="xbox">Xbox Layout</option>
@@ -407,7 +424,7 @@ export function EmulatorsView({
                   </label>
 
                   <label className="space-y-1.5 text-xs">
-                    <span className="block text-[#8C93A3]">{dict.emulators.audioLatency}</span>
+                    <span className="block pl-1 text-[#9B9CA6]">{dict.emulators.audioLatency}</span>
                     <input
                       type="number"
                       min={8}
@@ -417,41 +434,33 @@ export function EmulatorsView({
                       onChange={(e) =>
                         setDraft((d) => ({ ...d, audioLatencyMs: Number(e.target.value) || 32 }))
                       }
-                      className="font-mono-tabular h-10 w-full bg-[#070709] px-3 text-sm text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                      className={`${EVO_INPUT_CLASS} font-mono-tabular w-full`}
                     />
                   </label>
                 </div>
 
                 <label className="block space-y-1.5 text-xs">
-                  <span className="block text-[#8C93A3]">{dict.emulators.savesPath}</span>
+                  <span className="block pl-1 text-[#9B9CA6]">{dict.emulators.savesPath}</span>
                   <input
                     type="text"
                     value={draft.savesPath}
                     onChange={(e) => setDraft((d) => ({ ...d, savesPath: e.target.value }))}
-                    className="font-mono-tabular h-10 w-full bg-[#070709] px-3 text-xs text-[#F4F4F6] ring-1 ring-inset ring-white/[0.09] focus:ring-[#F5E100] focus:outline-none"
+                    className={`${EVO_INPUT_CLASS} font-mono-tabular w-full text-xs`}
                   />
                 </label>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 border-t border-white/[0.08] pt-5">
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  className="flex h-11 items-center gap-2 bg-[#F5E100] px-6 text-xs font-bold tracking-wide text-[#070709] transition-all hover:brightness-105 active:scale-[0.98]"
-                >
+                <ConsoleButton variant="primary" size="md" onClick={handleSave}>
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{dict.emulators.saveConfig}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="flex h-11 items-center gap-2 bg-white/[0.05] px-5 text-xs font-semibold text-[#D1D5DB] transition-colors hover:bg-white/[0.1]"
-                >
+                </ConsoleButton>
+                <ConsoleButton variant="secondary" size="md" onClick={handleReset}>
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{dict.emulators.resetConfig}</span>
-                </button>
+                </ConsoleButton>
                 {savedNotice && (
-                  <span className="text-xs font-semibold text-[#0EA5FF]">
+                  <span className="rounded-full bg-[#2DD4BF]/16 px-3 py-1 text-xs font-bold text-[#2DD4BF]">
                     {dict.emulators.savedFeedback}
                   </span>
                 )}
@@ -461,39 +470,5 @@ export function EmulatorsView({
         </div>
       </div>
     </div>
-  );
-}
-
-function ConsoleSwitchRow({
-  label,
-  checked,
-  onToggle,
-}: {
-  label: string;
-  checked: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={onToggle}
-      className="flex w-full items-center justify-between gap-4 py-3 text-left text-xs text-[#D1D5DB] transition-colors hover:text-[#F4F4F6]"
-    >
-      <span>{label}</span>
-      <span
-        aria-hidden="true"
-        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-          checked ? 'bg-[#F5E100]' : 'bg-white/15'
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full transition-transform ${
-            checked ? 'translate-x-4 bg-[#070709]' : 'translate-x-0.5 bg-[#D1D5DB]'
-          }`}
-        />
-      </span>
-    </button>
   );
 }

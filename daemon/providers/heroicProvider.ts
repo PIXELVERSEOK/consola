@@ -7,7 +7,7 @@ import {
   safeExistsSync,
   safeReadJsonSync,
   safeStatSync,
-  slugifyId,
+  stableEntitySlug,
 } from '../fsUtils.ts';
 import type { DaemonGameProvider, DaemonScanContext, ProviderScanResult } from './types.ts';
 
@@ -78,14 +78,21 @@ export class HeroicProvider implements DaemonGameProvider {
             const candidateExe = path.isAbsolute(executableRel)
               ? path.resolve(executableRel)
               : path.resolve(resolvedTarget, executableRel);
-            if (isPathInsideBase(candidateExe, resolvedTarget, true) && safeExistsSync(candidateExe)) {
+            const insideInstall = isPathInsideBase(candidateExe, resolvedTarget, true);
+            const exeStat = insideInstall ? safeStatSync(candidateExe) : null;
+            if (insideInstall && exeStat && exeStat.isFile()) {
               resolvedTarget = candidateExe;
               exists = true;
+            } else {
+              // Explicit executable missing, not a file, or escapes install_path -> never report installed
+              resolvedTarget = insideInstall ? candidateExe : null;
+              exists = false;
             }
           }
 
-          const id = `heroic-legendary-${slugifyId(appName)}`;
-          if (byId.has(id) && !exists) continue;
+          const id = `heroic-legendary-${stableEntitySlug(appName)}`;
+          const existing = byId.get(id);
+          if (existing && (existing.installState === 'installed' || !exists)) continue;
 
           byId.set(id, {
             id,
@@ -143,11 +150,13 @@ export class HeroicProvider implements DaemonGameProvider {
         const title = readString(entry, 'title') || `GOG ${appName}`;
         const installPathRaw = readString(entry, 'install_path');
         const resolvedPath = installPathRaw ? path.resolve(installPathRaw) : null;
-        const exists = Boolean(resolvedPath && safeExistsSync(resolvedPath));
+        const gogStat = resolvedPath ? safeStatSync(resolvedPath) : null;
+        const exists = Boolean(gogStat && (gogStat.isDirectory() || gogStat.isFile()));
         const sizeBytes = readNumber(entry, 'install_size');
 
-        const id = `heroic-gog-${slugifyId(appName)}`;
-        if (byId.has(id) && !exists) continue;
+        const id = `heroic-gog-${stableEntitySlug(appName)}`;
+        const existingGog = byId.get(id);
+        if (existingGog && (existingGog.installState === 'installed' || !exists)) continue;
 
         byId.set(id, {
           id,

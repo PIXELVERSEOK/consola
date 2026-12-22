@@ -12,6 +12,7 @@ import {
   GameSourceDescriptor,
   GameSourceProvider,
   HardwareDetectionResult,
+  LaunchErrorCode,
   LinuxTelemetrySensors,
   PerformanceProfileResult,
   PlatformCapabilities,
@@ -125,7 +126,10 @@ export class LinuxPlatformAdapter implements EvoPlatform {
     path: string,
     init?: RequestInit,
     customTimeoutMs?: number
-  ): Promise<{ ok: true; data: T } | { ok: false; error: string; network: boolean }> {
+  ): Promise<
+    | { ok: true; data: T }
+    | { ok: false; error: string; network: boolean; errorCode?: string | null; missingRequirements?: string[] }
+  > {
     const normalized = normalizeLinuxServiceUrl(this.rawEndpointUrl);
     if (!normalized.ok) {
       return { ok: false, error: normalized.error, network: false };
@@ -147,10 +151,18 @@ export class LinuxPlatformAdapter implements EvoPlatform {
 
       if (!response.ok) {
         let serverDetail: string | null = null;
+        let errorCode: string | null = null;
+        let missingRequirements: string[] | undefined;
         try {
           const errBody: unknown = await response.json();
           if (isRecord(errBody)) {
             serverDetail = nullableString(errBody.message) ?? nullableString(errBody.error);
+            errorCode = nullableString(errBody.errorCode);
+            if (Array.isArray(errBody.missingRequirements)) {
+              missingRequirements = errBody.missingRequirements.filter(
+                (item): item is string => typeof item === 'string' && item.trim().length > 0
+              );
+            }
           }
         } catch {
           // Non-JSON error body
@@ -159,11 +171,21 @@ export class LinuxPlatformAdapter implements EvoPlatform {
           ok: false,
           error: serverDetail || `Servicio Linux respondió HTTP ${response.status} en ${path}.`,
           network: false,
+          errorCode,
+          missingRequirements,
         };
       }
 
-      const data = (await response.json()) as T;
-      return { ok: true, data };
+      try {
+        const data = (await response.json()) as T;
+        return { ok: true, data };
+      } catch {
+        return {
+          ok: false,
+          network: false,
+          error: `Respuesta JSON malformada del servicio Linux en ${path}.`,
+        };
+      }
     } catch (err) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
       return {
@@ -335,7 +357,8 @@ export class LinuxPlatformAdapter implements EvoPlatform {
       sensorsAvailable: hasAnySensor,
       unavailableReason: hasAnySensor
         ? null
-        : 'El daemon Linux respondió pero no reportó sensores activos.',
+        : nullableString(res.data.notes) ||
+          'El daemon Linux respondió pero no reportó sensores activos.',
     };
   }
 
@@ -436,9 +459,9 @@ export class LinuxPlatformAdapter implements EvoPlatform {
               status: 'not_detected',
               gameCount: 0,
               installedCount: 0,
-              supportsInstallCheck: spec.supportsInstallCheck,
-              supportsLaunch: spec.supportsLaunch,
-              reason: 'No reportado por el servicio Linux.',
+              supportsInstallCheck: false,
+              supportsLaunch: false,
+              reason: 'No reportado o rechazado por formato inválido del servicio Linux.',
             }
           );
         }
@@ -523,6 +546,12 @@ export class LinuxPlatformAdapter implements EvoPlatform {
     if (!res.ok) {
       return { ok: false, error: res.error };
     }
+    if (!isRecord(res.data) || res.data.ok !== true) {
+      return {
+        ok: false,
+        error: 'Respuesta inválida del daemon al reescanear la biblioteca.',
+      };
+    }
     return { ok: true, error: null };
   }
 
@@ -605,13 +634,34 @@ export class LinuxPlatformAdapter implements EvoPlatform {
     }
 
     const available = res.data.available === true;
+    const rawInstall = nullableString(res.data.installState);
+    const installState =
+      rawInstall === 'installed' ||
+      rawInstall === 'not_installed' ||
+      rawInstall === 'unknown' ||
+      rawInstall === 'demo_only'
+        ? rawInstall
+        : available
+        ? 'installed'
+        : game.installState;
+    const rawAvail = nullableString(res.data.availabilityState);
+    const availabilityState =
+      rawAvail === 'available' ||
+      rawAvail === 'missing_files' ||
+      rawAvail === 'unavailable_offline' ||
+      rawAvail === 'demo_virtual' ||
+      rawAvail === 'unknown'
+        ? rawAvail
+        : available || res.data.launchState === 'missing_emulator'
+        ? 'available'
+        : 'unknown';
     return {
       gameId: game.id,
       existsInCatalog: true,
       recordType: game.recordType,
       sourceId: game.sourceId,
-      installState: available ? 'installed' : game.installState,
-      availabilityState: available ? 'available' : 'missing_files',
+      installState,
+      availabilityState,
       available,
       resolvedPath: nullableString(res.data.resolvedPath),
       emulatorId: nullableString(res.data.emulatorId) ?? fallbackEmulatorId,
@@ -742,14 +792,28 @@ export class LinuxPlatformAdapter implements EvoPlatform {
     );
 
     if (!res.ok) {
+      const mappedCode: LaunchErrorCode = res.network
+        ? 'NETWORK_ERROR'
+        : res.errorCode === 'GAME_NOT_FOUND' ||
+          res.errorCode === 'DEMO_RECORD_NOT_LAUNCHABLE' ||
+          res.errorCode === 'EMULATOR_NOT_INSTALLED' ||
+          res.errorCode === 'OPENER_NOT_FOUND' ||
+          res.errorCode === 'ALREADY_RUNNING' ||
+          res.errorCode === 'INVALID_PATH' ||
+          res.errorCode === 'LAUNCH_REJECTED'
+        ? res.errorCode
+        : 'LAUNCH_REJECTED';
       return {
         ok: false,
         launched: false,
         mode: 'linux',
         gameId: game.id,
-        errorCode: res.network ? 'NETWORK_ERROR' : 'LAUNCH_REJECTED',
+        errorCode: mappedCode,
         message: res.error,
-        missingRequirements: ['Confirmación de ejecución del servicio Linux'],
+        missingRequirements:
+          res.missingRequirements && res.missingRequirements.length > 0
+            ? res.missingRequirements
+            : ['Confirmación de ejecución del servicio Linux'],
       };
     }
 
@@ -839,8 +903,38 @@ export class LinuxPlatformAdapter implements EvoPlatform {
         persistedLocally: true,
         activeProfile: next.activeProfile,
         state: next,
-        message: 'Perfil guardado localmente, pero falló su aplicación en el servicio Linux.',
+        message: 'Perfil guardado localmente, pero falló su envío al servicio Linux.',
         error: res.error,
+      };
+    }
+
+    if (!isRecord(res.data)) {
+      return {
+        applied: false,
+        persistedLocally: true,
+        activeProfile: next.activeProfile,
+        state: next,
+        message: 'Perfil guardado localmente, pero el daemon devolvió una respuesta inválida.',
+        error: 'Respuesta inválida del daemon en /v1/performance/profile.',
+      };
+    }
+
+    const appliedToHardware = res.data.appliedToHardware === true;
+    const persistedByDaemon = res.data.persisted === true;
+    const daemonNote = nullableString(res.data.note);
+
+    if (!appliedToHardware) {
+      return {
+        applied: false,
+        persistedLocally: true,
+        activeProfile: next.activeProfile,
+        state: next,
+        message:
+          daemonNote ||
+          (persistedByDaemon
+            ? 'Perfil guardado localmente y persistido en la configuración del daemon; aún no se aplica al hardware/kernel.'
+            : 'Perfil guardado localmente; el daemon no aplica cambios TDP/cpufreq de kernel todavía.'),
+        error: null,
       };
     }
 

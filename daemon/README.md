@@ -4,41 +4,51 @@ Servicio local HTTP de **EVO Console OS** encargado de conectar el frontend Reac
 
 - Escucha exclusivamente en loopback: **`http://127.0.0.1:47610`**.
 - Sin privilegios de root (`systemd --user`, `NoNewPrivileges=true`).
-- Validación semántica estricta de **Node.js `>= 20.19.0`** en `daemon/install.sh`.
-- Runtime autónomo en `~/.local/share/evo-console-os` (no depende del checkout del repositorio ni permite referencias accidentales a `node_modules` del proyecto original con `EVO_SKIP_NODE_MODULES_COPY=1`).
+- Validación semántica estricta de **Node.js estable `>= 20.19.0`** en `daemon/install.sh` (rechaza prerelease y cadenas malformadas).
+- Instalación segura mediante **staging temporal, validación previa, respaldo, swap y rollback automático** ante fallos (`daemon/install.sh`).
+- Protección compartida de rutas en `daemon/path_guard.sh` aplicada tanto a `install.sh` como a `uninstall.sh` (rechaza `/`, `$HOME`, XDG base, repo, CWD, rutas de sistema y enlaces simbólicos en `EVO_APP_DIR`).
+- Runtime autónomo en `~/.local/share/evo-console-os` (con `EVO_SKIP_NODE_MODULES_COPY=1` reutiliza `$APP_DIR/node_modules` dentro del staging sin destruir la instalación previa).
 - Parser FreeDesktop `Exec=` conforme a especificación (`%i`, `%c`, `%k`, `%%`, omisión de `%f`/`%F`/`%u`/`%U`, comillas simples literales, comillas dobles/escapes, rechazo de códigos desconocidos/malformados y cero expansión de shell).
-- Lanzamientos seguros sin shell (`spawn(cmd, args, { shell: false })`) diferenciando ejecutable ausente, emulador ausente, lanzador URI/Flatpak ausente, fallo de ejecución y entrega correcta a gestor externo.
+- Lanzamientos seguros sin shell (`spawn(cmd, args, { shell: false })`).
 
-## Estado real: implementado vs verificado vs pendiente físico
+## Matriz de estado real
 
-### 1. Implementado
+### 1. Implementado en código
 - Proveedores: Steam (`libraryfolders.vdf`, `appmanifest_*.acf`, nativo + Flatpak), Heroic (Epic/Legendary + GOG), Lutris (YAML locales), Nativo (`.desktop` `Categories=Game` + `.AppImage`), ROMs y detector de 15 emuladores (incluye `cemu`).
-- Validación semántica Node.js `>= 20.19.0`, instalación autónoma unificada (`daemon/systemd/evo-daemon.service` + `daemon/install.sh` + `daemon/uninstall.sh`).
 - Telemetría OS + `sysfs`/`DRM`/`hwmon` para GPU Intel (`0x8086`), AMD (`0x1002`), NVIDIA (`0x10de`) y muestreo temporal CPU/energía (`≥200 ms`).
+- Instalador con staging/backup/rollback (`daemon/install.sh`), validador compartido (`daemon/path_guard.sh`), desinstalador limpio (`daemon/uninstall.sh`) y plantilla única `daemon/systemd/evo-daemon.service`.
+- Workflow CI en `.github/workflows/ci.yml` y comando unificado `npm run test:all`.
 
-### 2. Verificado mediante pruebas automatizadas (`tests/daemon.test.ts` — 17 suites)
-- Límites Node.js: `20.0.0`, `20.18.0`, `20.18.9` rechazados; `20.19.0`, `21.7.3`, `22.14.0`, `24.0.0` aceptados.
-- Parser FreeDesktop `Exec=`: `%i` (`--icon <Icon>`), `%c` (`Name`), `%k` (ruta `.desktop`), `%%` (`%`), `%f`/`%F`/`%u`/`%U`, espacios, comillas dobles y escapes, comillas simples literales, rechazo de códigos desconocidos/malformados y no expansión de `$HOME`/backticks.
-- Instalación autónoma: fallo controlado con `EVO_SKIP_NODE_MODULES_COPY=1` sin dependencias, arranque real del daemon desde `$APP_DIR` después de **borrar** el checkout temporal, y desinstalación limpia conservando `daemon.json` (`--purge` para borrado total).
-- Lanzamiento real: Steam/Heroic/Lutris URI, ausencia y salida no-cero de `xdg-open`, ausencia de `flatpak`/binario de emulador, y prueba real de `shell: false` con metacaracteres de shell.
-- Telemetría GPU Intel y deltas temporales CPU/energía sobre árbol `sysfs` simulado.
+### 2. Cubierto por pruebas automatizadas (`tests/daemon.test.ts` — 27 suites · `tests/platform.test.ts` — 14 suites)
+- Límites Node.js `>= 20.19.0`, prerelease y cadenas malformadas.
+- Parser FreeDesktop `Exec=` completo y rechazo de sintaxis malformada.
+- Proveedores (Steam, Heroic, Lutris, Nativo, ROMs, 15 emuladores), deduplicación por `realpathSync`, IDs deterministas no ASCII y protección ante `daemon.json` corrupto.
+- Lanzamiento e integración HTTP: Steam/Heroic/Lutris URI, errores `xdg-open`, ausencia de `flatpak`/binario, `shell: false` real, HTTP `400` ante `gameId` mal codificado, JSON malformado en HTTP `200`, `appliedToHardware: false`, y parsers estrictos (`parseDaemonGameItem`, `parseDaemonSourceDescriptor`).
+- Staging, actualización válida con `EVO_SKIP_NODE_MODULES_COPY=1`, fallos preservando runtime/config/logs sin temporales huérfanos, rollback real ante fallo de `systemctl` (actualización e instalación fresca) y rechazo de rutas peligrosas en `install.sh` y `uninstall.sh`.
+- Telemetría GPU Intel/AMD/NVIDIA y deltas temporales CPU/energía sobre árbol `sysfs` simulado, devolviendo `null` ante lecturas ausentes o corruptas.
 
-### 3. Pendiente de validar en una distribución Linux real
-- `systemctl --user start/restart/stop/enable/status` en sesión gráfica real (Fedora/Bazzite/Ubuntu/Arch).
+### 3. Validado mediante ejecución real
+- Comunicación HTTP real entre `LinuxPlatformAdapter` y `EvoDaemonServer` (consulta, disponibilidad, lanzamiento, reescaneo, diagnóstico y pérdida de conexión).
+- Arranque real del daemon autónomo desde `$APP_DIR` después de eliminar el checkout temporal.
+- Prueba real de `spawn` verificando `shell: false` con metacaracteres.
+- Ciclo completo de instalación, actualización, fallo controlado con preservación, rollback y desinstalación en directorios temporales aislados.
+
+### 4. Pendiente de validación en hardware Linux
+- `systemctl --user start/restart/stop/enable/status` en sesión gráfica real (Fedora Atomic/Bazzite/Ubuntu/Arch).
 - Handoff D-Bus/Wayland real de `xdg-open` hacia Steam, Heroic y Lutris instalados.
 - Ejecución de ROMs con emuladores Flatpak y binarios reales.
-- Lecturas reales de GPU Intel (`i915`/`xe`), AMD y ventiladores en hardware físico.
+- Lecturas reales de GPU Intel (`i915`/`xe`), AMD, NVIDIA y ventiladores en hardware físico.
 
-### 4. Limitaciones conocidas (0.1)
-- **Lutris**: se escanean archivos YAML locales (`games/*.yml`, `*.yaml`); la base SQLite `pga.db` aún no se consulta.
-- **Intel `gpuUsagePct`**: `i915`/`xe` no expone `gpu_busy_percent` estándar en `sysfs` sin permisos adicionales (`perf`/`intel_gpu_top`), por lo que se devuelve `null` sin inventar valores.
-- **Perfiles TDP / `cpufreq`**: se persisten en `daemon.json`, pero la escritura directa en kernel requiere helper privilegiado futuro.
-- **Gamescope / Wayland / mandos SDL3 / `rpm-ostree`**: fuera del alcance de esta versión 0.1.
+### 5. Funcionalidades futuras y limitaciones conocidas (0.1)
+- **Lutris:** solo lee archivos YAML locales (`games/*.yml`, `*.yaml`); la base SQLite `pga.db` queda para una iteración futura.
+- **Intel `gpuUsagePct`:** devuelve `null` porque `i915`/`xe` no expone `gpu_busy_percent` estándar en `sysfs` sin permisos adicionales (`perf`/`intel_gpu_top`).
+- **Perfiles TDP / `cpufreq`:** se persisten en `daemon.json`; la escritura directa en kernel requiere un helper privilegiado futuro.
+- **Gamescope / Wayland / mandos SDL3 / `rpm-ostree`:** fuera del alcance de la versión 0.1.
 
 ## Instalación y gestión en Linux
 
 ```bash
-chmod +x daemon/install.sh daemon/uninstall.sh
+chmod +x daemon/install.sh daemon/uninstall.sh daemon/path_guard.sh
 ./daemon/install.sh
 
 systemctl --user status evo-daemon.service

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -242,6 +243,13 @@ export function slugifyId(input: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 72);
+}
+
+export function stableEntitySlug(input: string): string {
+  const slug = slugifyId(input);
+  if (slug) return slug;
+  const digest = createHash('sha256').update(input).digest('hex').slice(0, 12);
+  return `item-${digest}`;
 }
 
 export function titleFromFilename(filePath: string): string {

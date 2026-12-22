@@ -230,7 +230,8 @@ export class SafeGameLauncher {
     if (game.sourceId === 'roms-emulator') {
       const romPath = game.executablePath ? path.resolve(game.executablePath) : null;
       const romDirs = config.romDirs.map((d) => d.path);
-      if (!romPath || !isAllowedConfiguredPath(romPath, romDirs) || !safeExistsSync(romPath)) {
+      const romStat = romPath ? safeStatSync(romPath) : null;
+      if (!romPath || !isAllowedConfiguredPath(romPath, romDirs) || !romStat || !romStat.isFile()) {
         return {
           gameId: game.id,
           existsInCatalog: true,
@@ -263,7 +264,13 @@ export class SafeGameLauncher {
       }
 
       const emu = emulators.find((e) => e.emulatorId === game.emulatorId);
-      if (!emu || !emu.installed || !emu.executablePath) {
+      const emuBinaryInvalid =
+        emu &&
+        emu.installed &&
+        emu.executablePath &&
+        !(emu.source === 'flatpak' && emu.executablePath.startsWith('flatpak:')) &&
+        !isExecutableFileSync(emu.executablePath);
+      if (!emu || !emu.installed || !emu.executablePath || emuBinaryInvalid) {
         return {
           gameId: game.id,
           existsInCatalog: true,
@@ -275,7 +282,9 @@ export class SafeGameLauncher {
           available: false,
           resolvedPath: romPath,
           emulatorId: game.emulatorId,
-          reason: `El emulador requerido (${game.emulatorId}) no está instalado en el sistema.`,
+          reason: emuBinaryInvalid
+            ? `El binario del emulador (${emu.executablePath}) ya no existe o no es ejecutable.`
+            : `El emulador requerido (${game.emulatorId}) no está instalado en el sistema.`,
         };
       }
 
